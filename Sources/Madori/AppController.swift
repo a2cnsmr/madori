@@ -117,10 +117,10 @@ final class AppController {
         menu.refreshIcon()
     }
 
-    /// 静かに知らせる（ログとメニューの「直近」に残す）
+    /// 静かに知らせる（ログと、メニューの「直近の操作」に残す）
     private func notify(_ text: String) {
         Log.info(text)
-        lastNotice = text
+        lastNotice = (Date(), text)
     }
-    private(set) var lastNotice: String?
+    private(set) var lastNotice: (time: Date, text: String)?
 }

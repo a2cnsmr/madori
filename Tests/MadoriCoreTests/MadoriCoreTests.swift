@@ -175,3 +175,46 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
         #expect(t.wokeSinceReset)
     }
 }
+
+@Suite struct AutoRestoreDecisionTests {
+    let builtin = display(.builtin, 2048, 1330, x: -2048, uuid: "B")
+    let monitorA = display(.external, 3840, 2160, uuid: "A")
+    let monitorB = display(.external, 3840, 2160, uuid: "Z")
+
+    @Test func swappingSameResolutionMonitorIsAChange() {
+        let before = AutoRestoreDecision.signature([builtin, monitorA])
+        let after = AutoRestoreDecision.signature([builtin, monitorB])
+        #expect(ConfigurationKey.make([builtin, monitorA]) == ConfigurationKey.make([builtin, monitorB]))
+        let o = AutoRestoreDecision.decide(previous: before, current: after, woke: false, autoOnDisplayChange: true, autoOnWake: true)
+        #expect(o == .init(configurationChanged: true, restore: true, trigger: .display))
+    }
+
+    @Test func rearrangingIsAChange() {
+        var moved = builtin; moved.bounds.x = 3840
+        let o = AutoRestoreDecision.decide(previous: AutoRestoreDecision.signature([builtin, monitorA]),
+                                           current: AutoRestoreDecision.signature([moved, monitorA]),
+                                           woke: false, autoOnDisplayChange: true, autoOnWake: true)
+        #expect(o.configurationChanged && o.restore)
+    }
+
+    @Test func duplicateNotificationKeepsPending() {
+        let s = AutoRestoreDecision.signature([builtin, monitorA])
+        let o = AutoRestoreDecision.decide(previous: s, current: s, woke: false, autoOnDisplayChange: true, autoOnWake: true)
+        #expect(o == .init(configurationChanged: false, restore: false, trigger: nil))
+    }
+
+    @Test func wakeWithoutChangeRestoresButKeepsPending() {
+        let s = AutoRestoreDecision.signature([builtin, monitorA])
+        let o = AutoRestoreDecision.decide(previous: s, current: s, woke: true, autoOnDisplayChange: true, autoOnWake: true)
+        #expect(o == .init(configurationChanged: false, restore: true, trigger: .wake))
+    }
+
+    @Test func settingsOff() {
+        let s1 = AutoRestoreDecision.signature([builtin]), s2 = AutoRestoreDecision.signature([builtin, monitorA])
+        #expect(!AutoRestoreDecision.decide(previous: s1, current: s2, woke: false, autoOnDisplayChange: false, autoOnWake: true).restore)
+        #expect(AutoRestoreDecision.decide(previous: s1, current: s2, woke: false, autoOnDisplayChange: false, autoOnWake: true).configurationChanged)
+        #expect(!AutoRestoreDecision.decide(previous: s2, current: s2, woke: true, autoOnDisplayChange: true, autoOnWake: false).restore)
+        // 復帰と構成の変化が重なれば、どちらかがオンなら復元する
+        #expect(AutoRestoreDecision.decide(previous: s1, current: s2, woke: true, autoOnDisplayChange: true, autoOnWake: false).restore)
+    }
+}

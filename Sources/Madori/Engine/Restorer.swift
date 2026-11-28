@@ -54,8 +54,8 @@ enum RestoreOutcome: Equatable {
         case .closed: "ウィンドウが閉じられた"
         case .userMoved: "手で動かされたので戻すのをやめた"
         case .cancelled: "戻すのをやめた"
-        case .switchFailed: "Space を切り替えられなかった"
-        case .noOtherDisplay: "同じモニターの別の Space へは、ほかのモニターがないと移せない"
+        case .switchFailed: "Space を切り替えられなかった（待機リストに戻した）"
+        case .noOtherDisplay: "同じモニターの別の Space へは、ほかのモニターがないと移せない（待機リストに戻した）"
         case .noPermission: "権限がない"
         }
     }
@@ -273,6 +273,13 @@ final class Restorer: ObservableObject {
         let start = Environment.capture(catalog: catalog)
         var original: [String: UInt64] = [:]   // 切り替えたモニター → 元の Space
         var results: [ResultEntry] = []
+        // 戻せなかったものは待機リストに戻す（SPEC 5.5: 外すのは、戻し終えた・手で動かした・
+        // 構成が変わった・閉じられた・やめた、のときだけ）
+        var requeue: [PendingEntry] = []
+        func fail(_ e: PendingEntry, _ o: RestoreOutcome) {
+            results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
+            requeue.append(e)
+        }
 
         func show(_ sid: UInt64, on displayUUID: String) async -> Bool {
             guard let d = start.display(uuid: displayUUID) else { return false }
@@ -288,28 +295,32 @@ final class Restorer: ObservableObject {
             // 1. ウィンドウのある Space を表示する
             if !w.isOnVisibleSpace {
                 guard let sid = w.singleSpaceID, let loc = env.locateSpace(id: sid), await show(sid, on: loc.display) else {
-                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                    fail(e, .switchFailed); continue
                 }
                 env = Environment.capture(catalog: catalog)
                 guard let w2 = env.window(e.windowNumber), w2.isOnVisibleSpace else {
-                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                    fail(e, .switchFailed); continue
                 }
                 w = w2
             }
             // 2. 戻し先の Space を表示する
             if case .uuid(let uuid) = e.target.space, let loc = env.locateSpace(uuid: uuid), loc.display == e.target.displayUUID,
                !w.spaceIDs.contains(loc.id), env.currentSpaceID(onDisplay: loc.display) != loc.id {
+                var parked: (ax: AXUIElement, pid: pid_t, from: Rect)?
                 if w.displayUUID == loc.display {
                     // 同じモニターの別 Space へは直接移せない。いったんほかのモニターへ逃がす
                     guard let other = env.displays.first(where: { $0.uuid != loc.display }), let ax = w.ax else {
-                        results.append(ResultEntry(label: e.label, outcome: .noOtherDisplay, tier: e.tier)); continue
+                        fail(e, .noOtherDisplay); continue
                     }
                     let park = Rect(x: other.bounds.x + 40, y: other.bounds.y + 40, width: w.frame.width, height: w.frame.height)
                     AX.setFrame(ax, pid: w.pid, to: park.cgRect)
+                    parked = (ax, w.pid, w.frame)
                     usleep(200_000)
                 }
                 guard await show(loc.id, on: loc.display) else {
-                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                    // 逃がしたウィンドウを元の場所へ戻してから、待機に戻す
+                    if let p = parked { AX.setFrame(p.ax, pid: p.pid, to: p.from.cgRect) }
+                    fail(e, .switchFailed); continue
                 }
                 env = Environment.capture(catalog: catalog)
                 guard let w3 = env.window(e.windowNumber) else {
@@ -319,7 +330,7 @@ final class Restorer: ObservableObject {
             }
             let o = attempt(w, e.target, env: env)
             if case .pending = o {
-                results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier))
+                fail(e, .switchFailed)
             } else {
                 results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
             }
@@ -330,6 +341,16 @@ final class Restorer: ObservableObject {
             _ = await show(sid, on: uuid)
         }
         SpaceSwitcher.moveCursor(to: cursor)
+
+        // 待機に戻す。Madori 自身が動かした分は「手で動かした」と誤判定しないよう、今の位置で覚え直す
+        if !requeue.isEmpty {
+            let env = Environment.capture(catalog: catalog)
+            for var e in requeue {
+                guard let w = env.window(e.windowNumber) else { continue }
+                e.enqueuedFrame = w.frame
+                pending.append(e)
+            }
+        }
         record(results, trigger: .force, layout: nil, replace: false)
     }
 

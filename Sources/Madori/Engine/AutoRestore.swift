@@ -12,8 +12,9 @@ final class AutoRestore {
 
     private var settle: SettleTimer
     private var settleTimer: Timer?
-    private var lastStableKey: String
-    private var spaceChangeWork: DispatchWorkItem?
+    /// 前回落ち着いたときのモニターの指紋（個体と配置まで含む）
+    private var lastStableSignature: String
+    private var reevaluateWork: DispatchWorkItem?
     private var launchWatches: [pid_t: Timer] = [:]
     var onStateChange: (() -> Void)?
 
@@ -21,7 +22,7 @@ final class AutoRestore {
         self.catalog = catalog; self.store = store; self.restorer = restorer; self.settings = settings
         self.isPermitted = isPermitted
         self.settle = SettleTimer(quiet: settings.settleQuietSeconds, minAfterWake: settings.settleAfterWakeSeconds)
-        self.lastStableKey = Environment.currentKey()
+        self.lastStableSignature = AutoRestoreDecision.signature(DisplayService.current())
     }
 
     func start() {
@@ -40,8 +41,9 @@ final class AutoRestore {
             MainActor.assumeIsolated { if let app { self?.appLaunched(app) } }
         }
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            // ウィンドウのタイトルを覚えておくため（表示中でない Space に移ると取れなくなる）
-            MainActor.assumeIsolated { self?.refreshCache() }
+            // ウィンドウのタイトルを覚えておく（表示中でない Space に移ると取れなくなる）。
+            // あわせて待機リストを見直す（ウィンドウを手で動かすと、たいていそのアプリが前面に来る）
+            MainActor.assumeIsolated { self?.scheduleReevaluate(after: 0.3) }
         }
     }
 
@@ -50,7 +52,7 @@ final class AutoRestore {
     private func screenChanged() {
         Log.info("モニター構成の変化を検知: \(ConfigurationKey.describe(Environment.currentKey()))")
         settle.noteChange(at: Date())
-        restorer.clearPending(reason: "モニター構成の変化")
+        // 待機リストはここでは捨てない。構成が落ち着いて、本当に変わっていたときだけ作り直す（SPEC 5.5）
         scheduleSettle()
     }
 
@@ -73,24 +75,34 @@ final class AutoRestore {
         guard settle.isReady(at: Date()) else { scheduleSettle(); return }
         let woke = settle.wokeSinceReset
         settle.reset()
-        let key = Environment.currentKey()
-        let changed = key != lastStableKey
-        lastStableKey = key
-        Log.info("構成が落ち着いた: \(ConfigurationKey.describe(key))（変化: \(changed ? "あり" : "なし")、復帰: \(woke ? "あり" : "なし")）")
+        let displays = DisplayService.current()
+        let key = ConfigurationKey.make(displays)
+        let signature = AutoRestoreDecision.signature(displays)
+        let d = AutoRestoreDecision.decide(previous: lastStableSignature, current: signature, woke: woke,
+                                           autoOnDisplayChange: settings.autoOnDisplayChange, autoOnWake: settings.autoOnWake)
+        let previousSignature = lastStableSignature
+        lastStableSignature = signature
+        Log.info("構成が落ち着いた: \(ConfigurationKey.describe(key))（変化: \(d.configurationChanged ? "あり" : "なし")、復帰: \(woke ? "あり" : "なし")）")
 
-        // 構成が同じままの通知の重なり（復帰でもない）なら何もしない
-        guard changed || woke else { return }
-        let trigger: RestoreTrigger = woke ? .wake : .display
-        let enabled = woke ? settings.autoOnWake : settings.autoOnDisplayChange
-        guard enabled || (changed && settings.autoOnDisplayChange) else {
-            Log.info("自動復元はオフのため実行しない（\(trigger.rawValue)）"); return
+        // 構成が変わったら待機リストは作り直す（同じ構成のままなら残す）
+        if d.configurationChanged { restorer.clearPending(reason: "モニター構成の変化") }
+        guard let t = d.trigger else { scheduleReevaluate(after: 0.3); return }
+        let trigger: RestoreTrigger = t == .wake ? .wake : .display
+        guard d.restore else {
+            Log.info("自動復元はオフのため実行しない（\(trigger.rawValue)）"); onStateChange?(); return
         }
         guard isPermitted() else { Log.warn("権限がないため自動復元しない"); return }
         guard let layout = store.layout(forKey: key) else {
             Log.info("この構成の間取りはまだないため自動復元しない"); onStateChange?(); return
         }
         let env = Environment.capture(catalog: catalog)
-        guard env.key == key else { Log.warn("復元直前に構成が変わったため中止"); scheduleSettleAgain(); return }
+        guard AutoRestoreDecision.signature(env.displays) == signature else {
+            // 復元の直前に構成が変わった。落ち着くのを待ってやり直す（復帰の扱いも引き継ぐ）
+            Log.warn("復元直前に構成が変わったため中止")
+            lastStableSignature = previousSignature
+            if woke { settle.noteWake(at: Date()) }
+            scheduleSettleAgain(); return
+        }
         restorer.takeUndoSnapshot(env: env)
         restorer.restore(layout: layout, env: env, trigger: trigger)
         afterRestore()
@@ -105,21 +117,32 @@ final class AutoRestore {
 
     private func spaceChanged() {
         // 切り替えのアニメーションが終わるのを少し待ってから
-        spaceChangeWork?.cancel()
+        scheduleReevaluate(after: 0.4)
+    }
+
+    /// 待機リストを見直す（SPEC 5.5: Space の切り替え、アプリの切り替え・起動、構成が落ち着いたとき）。
+    /// 立て続けに来たきっかけはまとめて1回にする。見直しはウィンドウのタイトルのキャッシュ更新も兼ねる
+    private func scheduleReevaluate(after delay: TimeInterval) {
+        reevaluateWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.isPermitted() else { return }
-                self.restorer.reevaluatePending()
+                if self.restorer.pending.isEmpty {
+                    _ = Environment.capture(catalog: self.catalog)
+                } else {
+                    self.restorer.reevaluatePending()
+                }
                 self.onStateChange?()
             }
         }
-        spaceChangeWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+        reevaluateWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
     }
 
     // MARK: アプリの起動（SPEC 3.5: ウィンドウが現れてから戻す）
 
     private func appLaunched(_ app: NSRunningApplication) {
+        scheduleReevaluate(after: 1.0)
         guard settings.autoOnAppLaunch, let bundle = app.bundleIdentifier, !settings.isExcluded(bundle),
               isPermitted(), let layout = store.layout(forKey: Environment.currentKey()),
               layout.windows.contains(where: { $0.bundleID == bundle }) else { return }
@@ -153,10 +176,5 @@ final class AutoRestore {
             let ids = Set(restorer.pending.map(\.id))
             Task { await restorer.forceRestore(ids); onStateChange?() }
         }
-    }
-
-    private func refreshCache() {
-        guard isPermitted() else { return }
-        _ = Environment.capture(catalog: catalog)
     }
 }
