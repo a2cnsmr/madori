@@ -63,3 +63,9 @@ open "madori://cancel-pending"
 | `Sources/Madori/Engine/` | 保存・復元・待機リスト・取り消し・自動復元 |
 | `Sources/Madori/UI/` | メニュー、設定、間取りの編集 |
 | `spike/` | 技術検証用アプリと結果 |
+
+## ライセンスと開発方針
+
+- [MIT License](LICENSE)
+- 個人のプロジェクトのため、外部からのプルリクエストは受け付けていません。
+  フォークして自由に改変するのは歓迎します（MIT ライセンスの範囲で）
