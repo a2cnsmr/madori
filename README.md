@@ -20,7 +20,7 @@
 ```sh
 git clone https://github.com/a2cnsmr/madori.git
 cd madori
-./scripts/build-app.sh          # build/Madori.app を作って署名する
+./build_app.sh                  # build/Madori.app を作って署名する（中身は scripts/build-app.sh）
 open build/Madori.app
 swift test                      # MadoriCore の単体テスト
 ```
@@ -29,6 +29,10 @@ swift test                      # MadoriCore の単体テスト
   自己署名の証明書を作る。ログインキーチェーンには触れない。証明書は Mac ごとに別々に作られる
 - 署名の要件が証明書に結び付くので、同じ Mac でビルドし直してもアクセシビリティ許可は外れない
   （ad-hoc 署名だと外れる。`spike/RESULTS.md`）
+- ログインキーチェーンの証明書（Xcode の Apple Development 証明書など）で署名したいときは、
+  `SIGN_IDENTITY="証明書名" ./build_app.sh`。証明書を変えると署名の要件も変わるので、
+  アクセシビリティの許可を付け直す必要がある
+- `./build_app.sh debug` で debug ビルド
 
 ## 初めて使うとき
 
@@ -50,7 +54,7 @@ swift test                      # MadoriCore の単体テスト
 
 ```sh
 git pull
-./scripts/build-app.sh
+./build_app.sh
 ```
 
 Madori を終了してから、`open build/Madori.app` で起動し直す。

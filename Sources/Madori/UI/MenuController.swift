@@ -10,10 +10,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     init(app: AppController) {
         self.app = app
         super.init()
-        if let b = statusItem.button {
-            b.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "Madori")
-            b.image?.isTemplate = true
-        }
+        statusItem.button?.image = MenuBarIcon.image(attention: false)
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -23,9 +20,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     /// 待機中があるときはアイコンで知らせる
     func refreshIcon() {
         let attention = !app.restorer.pending.isEmpty || app.permission != .granted
-        statusItem.button?.image = NSImage(systemSymbolName: attention ? "rectangle.3.group.bubble" : "rectangle.3.group",
-                                           accessibilityDescription: "Madori")
-        statusItem.button?.image?.isTemplate = true
+        statusItem.button?.image = MenuBarIcon.image(attention: attention)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
