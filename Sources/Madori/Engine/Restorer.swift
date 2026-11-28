@@ -41,6 +41,8 @@ enum RestoreOutcome: Equatable {
     case cancelled
     case switchFailed
     case noOtherDisplay
+    case parkFailed
+    case rollbackFailed
     case noPermission
 
     var text: String {
@@ -56,6 +58,8 @@ enum RestoreOutcome: Equatable {
         case .cancelled: "戻すのをやめた"
         case .switchFailed: "Space を切り替えられなかった（待機リストに戻した）"
         case .noOtherDisplay: "同じモニターの別の Space へは、ほかのモニターがないと移せない（待機リストに戻した）"
+        case .parkFailed: "ほかのモニターへ一時的に移せなかった（待機リストに戻した）"
+        case .rollbackFailed: "一時的にほかのモニターへ移したウィンドウを、元の場所へ戻せなかった"
         case .noPermission: "権限がない"
         }
     }
@@ -280,6 +284,9 @@ final class Restorer: ObservableObject {
             results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
             requeue.append(e)
         }
+        // ほかのモニターへ逃がしたウィンドウ。戻せなかったら、モニターの表示を元の Space に戻したあとで
+        // 元の場所へ戻す（先に戻すと、そのとき表示中の別の Space に入ってしまう）
+        var parkedWindows: [UUID: (label: String, ax: AXUIElement, pid: pid_t, from: Rect)] = [:]
 
         func show(_ sid: UInt64, on displayUUID: String) async -> Bool {
             guard let d = start.display(uuid: displayUUID) else { return false }
@@ -306,20 +313,21 @@ final class Restorer: ObservableObject {
             // 2. 戻し先の Space を表示する
             if case .uuid(let uuid) = e.target.space, let loc = env.locateSpace(uuid: uuid), loc.display == e.target.displayUUID,
                !w.spaceIDs.contains(loc.id), env.currentSpaceID(onDisplay: loc.display) != loc.id {
-                var parked: (ax: AXUIElement, pid: pid_t, from: Rect)?
                 if w.displayUUID == loc.display {
                     // 同じモニターの別 Space へは直接移せない。いったんほかのモニターへ逃がす
                     guard let other = env.displays.first(where: { $0.uuid != loc.display }), let ax = w.ax else {
                         fail(e, .noOtherDisplay); continue
                     }
                     let park = Rect(x: other.bounds.x + 40, y: other.bounds.y + 40, width: w.frame.width, height: w.frame.height)
-                    AX.setFrame(ax, pid: w.pid, to: park.cgRect)
-                    parked = (ax, w.pid, w.frame)
+                    let moved = AX.setFrameVerified(ax, pid: w.pid, to: park.cgRect)
+                    // 少しでも動いていれば、元へ戻す対象として覚えておく
+                    if moved || AX.frame(ax).map({ !Rect($0).isClose(to: w.frame) }) ?? false {
+                        parkedWindows[e.id] = (e.label, ax, w.pid, w.frame)
+                    }
+                    guard moved else { fail(e, .parkFailed); continue }
                     usleep(200_000)
                 }
                 guard await show(loc.id, on: loc.display) else {
-                    // 逃がしたウィンドウを元の場所へ戻してから、待機に戻す
-                    if let p = parked { AX.setFrame(p.ax, pid: p.pid, to: p.from.cgRect) }
                     fail(e, .switchFailed); continue
                 }
                 env = Environment.capture(catalog: catalog)
@@ -331,8 +339,11 @@ final class Restorer: ObservableObject {
             let o = attempt(w, e.target, env: env)
             if case .pending = o {
                 fail(e, .switchFailed)
-            } else {
+            } else if o.isSuccess {
+                parkedWindows[e.id] = nil   // 戻し先に入ったので、元へ戻す必要はない
                 results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
+            } else {
+                fail(e, o)
             }
         }
 
@@ -341,6 +352,17 @@ final class Restorer: ObservableObject {
             _ = await show(sid, on: uuid)
         }
         SpaceSwitcher.moveCursor(to: cursor)
+
+        // 逃がしたまま戻せなかったウィンドウを、元の場所（元の Space）へ戻す
+        if !parkedWindows.isEmpty { usleep(200_000) }
+        for (_, p) in parkedWindows {
+            if AX.setFrameVerified(p.ax, pid: p.pid, to: p.from.cgRect) {
+                Log.info("一時的に移したウィンドウを元の場所へ戻した: \(p.label)")
+            } else {
+                Log.warn("一時的に移したウィンドウを元の場所へ戻せなかった: \(p.label)")
+                results.append(ResultEntry(label: p.label, outcome: .rollbackFailed, tier: nil))
+            }
+        }
 
         // 待機に戻す。Madori 自身が動かした分は「手で動かした」と誤判定しないよう、今の位置で覚え直す
         if !requeue.isEmpty {

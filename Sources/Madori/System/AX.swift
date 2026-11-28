@@ -52,4 +52,17 @@ enum AX {
         AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, sv)
         return frame(el)
     }
+
+    /// 書き込んで読み戻し、ずれていたら1回だけ再試行する（SPEC 9.2）。意図どおりになれば true
+    @discardableResult
+    static func setFrameVerified(_ el: AXUIElement, pid: pid_t, to r: CGRect, tolerance: CGFloat = 2) -> Bool {
+        func ok(_ f: CGRect?) -> Bool {
+            guard let f else { return false }
+            return abs(f.minX - r.minX) <= tolerance && abs(f.minY - r.minY) <= tolerance
+                && abs(f.width - r.width) <= tolerance && abs(f.height - r.height) <= tolerance
+        }
+        if ok(setFrame(el, pid: pid, to: r)) { return true }
+        usleep(150_000)
+        return ok(setFrame(el, pid: pid, to: r))
+    }
 }

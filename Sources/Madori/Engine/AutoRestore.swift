@@ -15,6 +15,9 @@ final class AutoRestore {
     /// 前回落ち着いたときのモニターの指紋（個体と配置まで含む）
     private var lastStableSignature: String
     private var reevaluateWork: DispatchWorkItem?
+    /// 待機リストに何かある間だけ、定期的に見直す（前面のアプリのウィンドウを手で動かした場合に気づくため）
+    private var pendingPoll: Timer?
+    private let pendingPollInterval: TimeInterval = 3
     private var launchWatches: [pid_t: Timer] = [:]
     var onStateChange: (() -> Void)?
 
@@ -26,6 +29,15 @@ final class AutoRestore {
     }
 
     func start() {
+        pendingPoll = Timer.scheduledTimer(withTimeInterval: pendingPollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // リストが空なら何もしない（普段の負荷は増えない）
+                guard let self, !self.restorer.pending.isEmpty, self.isPermitted() else { return }
+                let before = self.restorer.pending.count
+                self.restorer.reevaluatePending()
+                if self.restorer.pending.count != before { self.onStateChange?() }
+            }
+        }
         let ws = NSWorkspace.shared.notificationCenter
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenChanged() }
