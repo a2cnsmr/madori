@@ -51,7 +51,10 @@ final class MenuController: NSObject, NSMenuDelegate {
             }
         }
         if let msg = SpaceService.status.message { menu.addItem(info("⚠️ " + msg)) }
-        if let s = app.restorer.lastSummary { menu.addItem(info("直近: " + s)) }
+        if let n = app.lastNotice {
+            menu.addItem(info("直近の操作（\(n.time.formatted(date: .omitted, time: .shortened))）: \(n.text)"))
+        }
+        if let s = app.restorer.lastSummary { menu.addItem(info("直近の復元: " + s)) }
 
         // 待機中（SPEC 5.5）
         let pending = app.restorer.pending
