@@ -6,12 +6,12 @@
 元どおりに並べ直す macOS 用のメニューバーアプリ。仕様は [SPEC.md](SPEC.md)、技術検証の結果は
 [spike/RESULTS.md](spike/RESULTS.md)。
 
-- 対象: macOS 27 以降、「ディスプレイごとに個別の操作スペース」がオン
+- 対象: macOS 26（Tahoe）以降、「ディスプレイごとに個別の操作スペース」がオン
 - 間取りは「内蔵／外部＋論理解像度」の組み合わせごとに1つ（同じ解像度なら別のモニターでも同じ間取り）
 
 ## 必要なもの
 
-- macOS 27 以降
+- macOS 26（Tahoe）以降（macOS 26 の実機での動作は未確認）
 - Xcode（または Command Line Tools）。ビルドに Swift 6 が要る
   （Command Line Tools だけの環境でのビルドは未確認）
 - openssl（署名用の証明書を作るため）。macOS 標準の LibreSSL でも動くようにしてあるが未確認。
