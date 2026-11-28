@@ -1,0 +1,388 @@
+import AppKit
+import Combine
+import MadoriCore
+
+/// 戻し先の Space
+enum TargetSpace: Equatable {
+    /// 気にしない
+    case any
+    /// 保存時と Space の構成が違い、どれか分からない（SPEC 5.6）。モニターと位置・サイズだけ戻す
+    case unreliable
+    /// この uuid の Space（ID は復帰で変わるので、毎回 uuid から引き直す）
+    case uuid(String)
+}
+
+struct RestoreTarget {
+    var frame: Rect          // 画面全体の座標
+    var displayUUID: String
+    var space: TargetSpace
+}
+
+enum PendingReason: Equatable {
+    case windowSpaceHidden   // ウィンドウのある Space が表示されていない
+    case targetSpaceHidden   // 戻し先の Space が表示されていない
+
+    var text: String {
+        switch self {
+        case .windowSpaceHidden: "ウィンドウのある Space の表示待ち"
+        case .targetSpaceHidden: "戻し先の Space の表示待ち"
+        }
+    }
+}
+
+enum RestoreOutcome: Equatable {
+    case restored(alreadyInPlace: Bool, note: String?)
+    case pending(PendingReason)
+    case notFound
+    case rejected(got: Rect?)
+    case spaceMismatch
+    case closed
+    case userMoved
+    case cancelled
+    case switchFailed
+    case noOtherDisplay
+    case noPermission
+
+    var text: String {
+        switch self {
+        case .restored(let already, let note):
+            (already ? "元の位置にあった" : "戻した") + (note.map { "（\($0)）" } ?? "")
+        case .pending(let r): "待機中（\(r.text)）"
+        case .notFound: "一致するウィンドウが見つからない"
+        case .rejected: "アプリがサイズ・位置の変更を受け付けなかった"
+        case .spaceMismatch: "位置は戻したが、Space に入らなかった"
+        case .closed: "ウィンドウが閉じられた"
+        case .userMoved: "手で動かされたので戻すのをやめた"
+        case .cancelled: "戻すのをやめた"
+        case .switchFailed: "Space を切り替えられなかった"
+        case .noOtherDisplay: "同じモニターの別の Space へは、ほかのモニターがないと移せない"
+        case .noPermission: "権限がない"
+        }
+    }
+
+    var isSuccess: Bool { if case .restored = self { return true } else { return false } }
+}
+
+struct ResultEntry: Identifiable {
+    let id = UUID()
+    let time = Date()
+    let label: String
+    let outcome: RestoreOutcome
+    let tier: MatchTier?
+}
+
+struct PendingEntry: Identifiable {
+    let id = UUID()
+    let windowNumber: CGWindowID
+    let label: String
+    let target: RestoreTarget
+    var enqueuedFrame: Rect
+    var reason: PendingReason
+    let tier: MatchTier?
+}
+
+enum RestoreTrigger: String {
+    case manual = "手動"
+    case display = "モニター構成の変化"
+    case wake = "スリープからの復帰"
+    case appLaunch = "アプリの起動"
+    case undo = "取り消し"
+    case pending = "待機リスト"
+    case force = "今すぐ戻す"
+}
+
+/// 復元（SPEC 5.3〜5.7）
+@MainActor
+final class Restorer: ObservableObject {
+    @Published private(set) var pending: [PendingEntry] = []
+    @Published private(set) var lastResults: [ResultEntry] = []
+    @Published private(set) var lastSummary: String?
+    @Published private(set) var undoAvailable = false
+
+    private let catalog: WindowCatalog
+    private let settings: AppSettings
+    private var undoSnapshot: [CGWindowID: (label: String, target: RestoreTarget)] = [:]
+    private var busy = false
+
+    init(catalog: WindowCatalog, settings: AppSettings) {
+        self.catalog = catalog
+        self.settings = settings
+    }
+
+    // MARK: 間取りからの復元
+
+    /// - Parameter only: 指定したウィンドウだけ戻す（アプリ起動時の自動復元）
+    @discardableResult
+    func restore(layout: Layout, env: Environment, trigger: RestoreTrigger, only: Set<CGWindowID>? = nil) -> [ResultEntry] {
+        let live = env.windows.filter { !settings.isExcluded($0.bundleID) }
+        let stored = layout.windows.filter { !settings.isExcluded($0.bundleID) }
+        let matches = Matcher.match(stored: stored, live: env.candidates(live))
+
+        var jobs: [(LiveWindow, RestoreTarget, MatchTier?)] = []
+        var results: [ResultEntry] = []
+        let matchedStored = Set(matches.map(\.storedID))
+
+        for m in matches {
+            guard only == nil || only!.contains(m.windowNumber),
+                  let w = env.window(m.windowNumber),
+                  let sw = stored.first(where: { $0.id == m.storedID }),
+                  let target = target(for: sw, in: layout, env: env, bundleID: w.bundleID) else { continue }
+            jobs.append((w, target, m.tier))
+        }
+        if only == nil {
+            for sw in stored where !matchedStored.contains(sw.id) {
+                // アプリが起動していないものは「見つからない」に数えない（閉じたアプリは起動しない、Q8）
+                guard NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == sw.bundleID }) else { continue }
+                results.append(ResultEntry(label: label(sw), outcome: .notFound, tier: nil))
+            }
+        }
+
+        // 同じウィンドウの古い待機は、新しい復元で置き換える
+        let wids = Set(jobs.map { $0.0.windowNumber })
+        pending.removeAll { wids.contains($0.windowNumber) }
+
+        for (w, t, tier) in jobs {
+            results.append(apply(w, t, env: env, tier: tier))
+        }
+        record(results, trigger: trigger, layout: layout.displayName)
+        return results
+    }
+
+    private func target(for sw: StoredWindow, in layout: Layout, env: Environment, bundleID: String) -> RestoreTarget? {
+        guard sw.display < env.displays.count else { return nil }
+        let d = env.displays[sw.display]
+        let space: TargetSpace
+        if env.spaces == nil || env.isAssignedToAllSpaces(bundleID) || sw.space == nil {
+            space = .any
+        } else {
+            let count = sw.display < layout.displays.count ? layout.displays[sw.display].spaceCount : 0
+            switch SpaceLogic.resolve(sw.space, storedSpaceCount: count, current: env.spaces?[d.uuid]) {
+            case .any: space = .any
+            case .unreliable: space = .unreliable
+            case .space(_, let uuid): space = .uuid(uuid)
+            }
+        }
+        return RestoreTarget(frame: Coordinates.global(sw.frame, in: d.bounds), displayUUID: d.uuid, space: space)
+    }
+
+    // MARK: 1枚を戻す
+
+    /// 今すぐ戻せれば戻し、戻せなければ待機リストに入れる（SPEC 5.5）
+    private func apply(_ w: LiveWindow, _ t: RestoreTarget, env: Environment, tier: MatchTier?) -> ResultEntry {
+        let outcome = attempt(w, t, env: env)
+        if case .pending(let reason) = outcome {
+            pending.append(PendingEntry(windowNumber: w.windowNumber, label: w.label, target: t,
+                                        enqueuedFrame: w.frame, reason: reason, tier: tier))
+        }
+        return ResultEntry(label: w.label, outcome: outcome, tier: tier)
+    }
+
+    private func attempt(_ w: LiveWindow, _ t: RestoreTarget, env: Environment) -> RestoreOutcome {
+        var targetSpaceID: UInt64?
+        var note: String?
+        switch t.space {
+        case .any: break
+        case .unreliable: note = "Space の構成が保存時と違うため、Space は動かしていない"
+        case .uuid(let uuid):
+            if let loc = env.locateSpace(uuid: uuid), loc.display == t.displayUUID {
+                targetSpaceID = loc.id
+            } else {
+                note = "戻し先の Space が見つからないため、Space は動かしていない"
+            }
+        }
+
+        let inTargetSpace = targetSpaceID.map { w.spaceIDs.contains($0) } ?? true
+        if inTargetSpace, w.frame.isClose(to: t.frame) {
+            return .restored(alreadyInPlace: true, note: note)
+        }
+        guard let ax = w.ax else { return .pending(.windowSpaceHidden) }
+        if let sid = targetSpaceID, !inTargetSpace, env.currentSpaceID(onDisplay: t.displayUUID) != sid {
+            return .pending(.targetSpaceHidden)
+        }
+
+        // 書き込み → 読み戻し → ずれていたら1回だけ再試行（SPEC 5.3、9.2）
+        var got = AX.setFrame(ax, pid: w.pid, to: t.frame.cgRect).map(Rect.init)
+        if got.map({ !$0.isClose(to: t.frame) }) ?? true {
+            usleep(150_000)
+            got = AX.setFrame(ax, pid: w.pid, to: t.frame.cgRect).map(Rect.init)
+        }
+        guard let got, got.isClose(to: t.frame) else { return .rejected(got: got) }
+
+        if let sid = targetSpaceID, !w.spaceIDs.contains(sid) {
+            // 別モニターへ移した直後は、所属 Space の更新が少し遅れる
+            var ok = false
+            for _ in 0..<8 {
+                if SkyLight.spaces(forWindow: w.windowNumber).contains(sid) { ok = true; break }
+                usleep(100_000)
+            }
+            if !ok { return .spaceMismatch }
+        }
+        return .restored(alreadyInPlace: false, note: note)
+    }
+
+    // MARK: 待機リスト
+
+    /// Space の切り替え等のたびに呼ぶ。両方の Space が表示されていれば戻す
+    func reevaluatePending() {
+        guard !pending.isEmpty, !busy else { return }
+        let env = Environment.capture(catalog: catalog)
+        var results: [ResultEntry] = []
+        var keep: [PendingEntry] = []
+        for var p in pending {
+            guard let w = env.window(p.windowNumber) else {
+                results.append(ResultEntry(label: p.label, outcome: .closed, tier: p.tier)); continue
+            }
+            if !w.frame.isClose(to: p.enqueuedFrame) {
+                // 待っている間に開発者が動かした → ユーザーの意思を優先する
+                results.append(ResultEntry(label: p.label, outcome: .userMoved, tier: p.tier)); continue
+            }
+            let o = attempt(w, p.target, env: env)
+            if case .pending(let r) = o {
+                p.reason = r; keep.append(p)
+            } else {
+                results.append(ResultEntry(label: p.label, outcome: o, tier: p.tier))
+            }
+        }
+        pending = keep
+        if !results.isEmpty { record(results, trigger: .pending, layout: nil, replace: false) }
+    }
+
+    func cancel(_ ids: Set<UUID>) {
+        let removed = pending.filter { ids.contains($0.id) }
+        pending.removeAll { ids.contains($0.id) }
+        record(removed.map { ResultEntry(label: $0.label, outcome: .cancelled, tier: $0.tier) }, trigger: .pending, layout: nil, replace: false)
+    }
+
+    /// モニター構成が変わったら待機リストは作り直す（SPEC 5.5）
+    func clearPending(reason: String) {
+        guard !pending.isEmpty else { return }
+        Log.info("待機リストを破棄（\(reason)）: \(pending.count) 件")
+        pending = []
+    }
+
+    // MARK: Space を切り替えて今すぐ戻す（SPEC 5.5 の自動切り替え）
+
+    func forceRestore(_ ids: Set<UUID>) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+
+        let entries = pending.filter { ids.contains($0.id) }
+        pending.removeAll { ids.contains($0.id) }
+        let cursor = SpaceSwitcher.cursorLocation
+        let start = Environment.capture(catalog: catalog)
+        var original: [String: UInt64] = [:]   // 切り替えたモニター → 元の Space
+        var results: [ResultEntry] = []
+
+        func show(_ sid: UInt64, on displayUUID: String) async -> Bool {
+            guard let d = start.display(uuid: displayUUID) else { return false }
+            if original[displayUUID] == nil, let cur = start.currentSpaceID(onDisplay: displayUUID) { original[displayUUID] = cur }
+            return await SpaceSwitcher.show(spaceID: sid, on: d)
+        }
+
+        for e in entries {
+            var env = Environment.capture(catalog: catalog)
+            guard var w = env.window(e.windowNumber) else {
+                results.append(ResultEntry(label: e.label, outcome: .closed, tier: e.tier)); continue
+            }
+            // 1. ウィンドウのある Space を表示する
+            if !w.isOnVisibleSpace {
+                guard let sid = w.singleSpaceID, let loc = env.locateSpace(id: sid), await show(sid, on: loc.display) else {
+                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                }
+                env = Environment.capture(catalog: catalog)
+                guard let w2 = env.window(e.windowNumber), w2.isOnVisibleSpace else {
+                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                }
+                w = w2
+            }
+            // 2. 戻し先の Space を表示する
+            if case .uuid(let uuid) = e.target.space, let loc = env.locateSpace(uuid: uuid), loc.display == e.target.displayUUID,
+               !w.spaceIDs.contains(loc.id), env.currentSpaceID(onDisplay: loc.display) != loc.id {
+                if w.displayUUID == loc.display {
+                    // 同じモニターの別 Space へは直接移せない。いったんほかのモニターへ逃がす
+                    guard let other = env.displays.first(where: { $0.uuid != loc.display }), let ax = w.ax else {
+                        results.append(ResultEntry(label: e.label, outcome: .noOtherDisplay, tier: e.tier)); continue
+                    }
+                    let park = Rect(x: other.bounds.x + 40, y: other.bounds.y + 40, width: w.frame.width, height: w.frame.height)
+                    AX.setFrame(ax, pid: w.pid, to: park.cgRect)
+                    usleep(200_000)
+                }
+                guard await show(loc.id, on: loc.display) else {
+                    results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier)); continue
+                }
+                env = Environment.capture(catalog: catalog)
+                guard let w3 = env.window(e.windowNumber) else {
+                    results.append(ResultEntry(label: e.label, outcome: .closed, tier: e.tier)); continue
+                }
+                w = w3
+            }
+            let o = attempt(w, e.target, env: env)
+            if case .pending = o {
+                results.append(ResultEntry(label: e.label, outcome: .switchFailed, tier: e.tier))
+            } else {
+                results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
+            }
+        }
+
+        // 切り替えたモニターを元の Space に戻す
+        for (uuid, sid) in original {
+            _ = await show(sid, on: uuid)
+        }
+        SpaceSwitcher.moveCursor(to: cursor)
+        record(results, trigger: .force, layout: nil, replace: false)
+    }
+
+    // MARK: 取り消し（SPEC 5.7）
+
+    /// 自動復元の直前に呼ぶ。今の配置を1回分だけ覚える
+    func takeUndoSnapshot(env: Environment) {
+        var snap: [CGWindowID: (String, RestoreTarget)] = [:]
+        for w in env.windows {
+            let space: TargetSpace = w.singleSpaceID.flatMap { env.spaceUUID(of: $0) }.map { .uuid($0) } ?? .any
+            snap[w.windowNumber] = (w.label, RestoreTarget(frame: w.frame, displayUUID: w.displayUUID, space: space))
+        }
+        undoSnapshot = snap
+        undoAvailable = !snap.isEmpty
+    }
+
+    func undo() {
+        guard !undoSnapshot.isEmpty else { return }
+        let env = Environment.capture(catalog: catalog)
+        let snap = undoSnapshot
+        undoSnapshot = [:]
+        undoAvailable = false
+        let wids = Set(snap.keys)
+        pending.removeAll { wids.contains($0.windowNumber) }
+        var results: [ResultEntry] = []
+        for (wid, s) in snap {
+            guard let w = env.window(wid) else { continue }
+            if w.frame.isClose(to: s.target.frame), w.displayUUID == s.target.displayUUID { continue }
+            results.append(apply(w, s.target, env: env, tier: nil))
+        }
+        record(results, trigger: .undo, layout: nil)
+    }
+
+    // MARK: 結果の記録
+
+    private func record(_ results: [ResultEntry], trigger: RestoreTrigger, layout: String?, replace: Bool = true) {
+        if replace { lastResults = results } else { lastResults = results + lastResults }
+        if lastResults.count > 200 { lastResults = Array(lastResults.prefix(200)) }
+
+        let ok = results.filter(\.outcome.isSuccess).count
+        let waiting = results.filter { if case .pending = $0.outcome { true } else { false } }.count
+        let failed = results.count - ok - waiting
+        if replace || !results.isEmpty {
+            lastSummary = "\(trigger.rawValue): 戻した \(ok) / 待機 \(waiting) / 戻せない \(failed)"
+        }
+        Log.info("復元（\(trigger.rawValue)\(layout.map { "・\($0)" } ?? "")）: 戻した \(ok) / 待機 \(waiting) / 戻せない \(failed)")
+        for r in results {
+            Log.info("  - \(r.label): \(r.outcome.text)\(r.tier.map { " [\($0.label)]" } ?? "")")
+        }
+    }
+
+    private func label(_ sw: StoredWindow) -> String {
+        if let t = sw.title, !t.isEmpty { return "\(sw.appName)「\(t)」" }
+        return sw.appName
+    }
+}

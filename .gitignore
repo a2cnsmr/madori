@@ -1,0 +1,8 @@
+.build/
+build/
+.signing/
+spike/build/
+spike/out/
+.idea/
+# Claude Code のプロジェクト設定は公開しない
+.claude/

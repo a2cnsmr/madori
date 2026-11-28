@@ -1,0 +1,169 @@
+import AppKit
+import MadoriCore
+
+/// メニューバーのメニュー（SPEC 7章）
+@MainActor
+final class MenuController: NSObject, NSMenuDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let app: AppController
+
+    init(app: AppController) {
+        self.app = app
+        super.init()
+        if let b = statusItem.button {
+            b.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "Madori")
+            b.image?.isTemplate = true
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+    }
+
+    /// 待機中があるときはアイコンで知らせる
+    func refreshIcon() {
+        let attention = !app.restorer.pending.isEmpty || app.permission != .granted
+        statusItem.button?.image = NSImage(systemSymbolName: attention ? "rectangle.3.group.bubble" : "rectangle.3.group",
+                                           accessibilityDescription: "Madori")
+        statusItem.button?.image?.isTemplate = true
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        app.recheckPermission()
+        menu.removeAllItems()
+        // メニューバーを開いても Madori は前面に出ない（LSUIElement）ので、前面のアプリは作業中のアプリのまま
+        let front = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == getpid() ? nil : $0 }
+        let key = Environment.currentKey()
+        let layout = app.store.layout(forKey: key)
+        let permitted = app.permission == .granted
+
+        menu.addItem(item("Madori について", #selector(about)))
+        menu.addItem(.separator())
+
+        // 状態（「何もしなかった理由」を必ず出す、SPEC 3.0）
+        if let msg = app.permission.message {
+            menu.addItem(info("⚠️ " + msg))
+            menu.addItem(item("システム設定を開く…", #selector(openPermissionSettings)))
+            menu.addItem(item("許可の記録をリセットして付け直す…", #selector(resetPermission)))
+        } else {
+            let desc = ConfigurationKey.describe(key)
+            if let layout {
+                let name = layout.name.map { "\($0) / " } ?? ""
+                menu.addItem(info("状態: 動作中（間取り: \(name)\(desc)）"))
+            } else {
+                menu.addItem(info("状態: 動作中（\(desc)）"))
+                menu.addItem(info("この構成の間取りはまだありません"))
+            }
+        }
+        if let msg = SpaceService.status.message { menu.addItem(info("⚠️ " + msg)) }
+        if let s = app.restorer.lastSummary { menu.addItem(info("直近: " + s)) }
+
+        // 待機中（SPEC 5.5）
+        let pending = app.restorer.pending
+        if !pending.isEmpty {
+            let p = NSMenuItem(title: "未復元 \(pending.count)件（Space の切り替え待ち）", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            sub.autoenablesItems = false
+            sub.addItem(item("すべて今すぐ戻す（Space を切り替えて）", #selector(forceAll)))
+            sub.addItem(item("すべて戻すのをやめる", #selector(cancelAll)))
+            sub.addItem(.separator())
+            for e in pending {
+                let row = NSMenuItem(title: "\(e.label) — \(e.reason.text)", action: nil, keyEquivalent: "")
+                let rs = NSMenu()
+                rs.autoenablesItems = false
+                let now = item("今すぐ戻す（Space を切り替えて）", #selector(forceOne(_:))); now.representedObject = e.id
+                let stop = item("戻すのをやめる", #selector(cancelOne(_:))); stop.representedObject = e.id
+                rs.addItem(now); rs.addItem(stop)
+                row.submenu = rs
+                sub.addItem(row)
+            }
+            p.submenu = sub
+            menu.addItem(p)
+        }
+
+        // 直近の復元結果（SPEC 5.3: 理由まで見られる）
+        if !app.restorer.lastResults.isEmpty {
+            let r = NSMenuItem(title: "直近の復元結果", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            sub.autoenablesItems = false
+            for e in app.restorer.lastResults.prefix(60) {
+                let mark = e.outcome.isSuccess ? "✓" : (e.outcome == .pending(.windowSpaceHidden) || e.outcome == .pending(.targetSpaceHidden) ? "…" : "✗")
+                sub.addItem(info("\(mark) \(e.label) — \(e.outcome.text)"))
+            }
+            sub.addItem(.separator())
+            sub.addItem(item("ログを表示", #selector(showLog)))
+            r.submenu = sub
+            menu.addItem(r)
+        }
+        menu.addItem(.separator())
+
+        let restore = item("ウィンドウを復元", #selector(restore))
+        restore.isEnabled = permitted && layout != nil
+        menu.addItem(restore)
+        let undo = item("直前の自動復元を取り消す", #selector(undo))
+        undo.isEnabled = permitted && app.restorer.undoAvailable
+        menu.addItem(undo)
+        let storeAll = item("すべてのウィンドウを保存", #selector(storeAll))
+        storeAll.isEnabled = permitted
+        menu.addItem(storeAll)
+        menu.addItem(.separator())
+
+        let appName = front?.localizedName ?? "アクティブなアプリ"
+        let storeApp = item("\(appName) のウィンドウを保存", #selector(storeApp(_:)))
+        storeApp.representedObject = front
+        storeApp.isEnabled = permitted && front != nil
+        menu.addItem(storeApp)
+        let storeWin = item("アクティブなウィンドウを保存", #selector(storeWindow(_:)))
+        storeWin.representedObject = front
+        storeWin.isEnabled = permitted && front != nil
+        menu.addItem(storeWin)
+        menu.addItem(.separator())
+
+        menu.addItem(item("保存済みの間取りを編集…", #selector(editLayouts)))
+        menu.addItem(item("設定…", #selector(openSettings)))
+        menu.addItem(.separator())
+        menu.addItem(item("終了", #selector(quit), key: "q"))
+    }
+
+    // MARK: helpers
+
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.target = self
+        return i
+    }
+
+    private func info(_ title: String) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        i.isEnabled = false
+        return i
+    }
+
+    // MARK: actions
+
+    @objc private func about() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+    @objc private func restore() { app.restoreNow() }
+    @objc private func undo() { app.restorer.undo(); refreshIcon() }
+    @objc private func storeAll() { app.store(.all) }
+    @objc private func storeApp(_ s: NSMenuItem) {
+        guard let a = s.representedObject as? NSRunningApplication else { return }
+        app.store(.app(pid: a.processIdentifier))
+    }
+    @objc private func storeWindow(_ s: NSMenuItem) {
+        guard let a = s.representedObject as? NSRunningApplication else { return }
+        app.store(.window(pid: a.processIdentifier))
+    }
+    @objc private func forceAll() { app.force(Set(app.restorer.pending.map(\.id))) }
+    @objc private func cancelAll() { app.restorer.cancel(Set(app.restorer.pending.map(\.id))); refreshIcon() }
+    @objc private func forceOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.force([id]) } }
+    @objc private func cancelOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.restorer.cancel([id]); refreshIcon() } }
+    @objc private func showLog() { NSWorkspace.shared.open(Log.url) }
+    @objc private func editLayouts() { app.windows.showLayouts() }
+    @objc private func openSettings() { app.windows.showSettings() }
+    @objc private func openPermissionSettings() { Permissions.prompt(); Permissions.openSettings() }
+    @objc private func resetPermission() { app.resetPermission() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}

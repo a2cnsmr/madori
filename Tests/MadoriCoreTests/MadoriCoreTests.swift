@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+@testable import MadoriCore
+
+private func display(_ kind: DisplayKind, _ w: Double, _ h: Double, x: Double = 0, y: Double = 0, uuid: String = UUID().uuidString) -> DisplaySnapshot {
+    DisplaySnapshot(displayID: 1, uuid: uuid, name: "", kind: kind, bounds: Rect(x: x, y: y, width: w, height: h),
+                    pixelSize: Size(width: w, height: h), scale: 1)
+}
+
+private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = nil) -> StoredWindow {
+    StoredWindow(bundleID: bundle, appName: bundle, title: title, orderInApp: order, display: 0, space: nil,
+                 frame: Rect(x: 0, y: 0, width: 100, height: 100), windowNumber: wid)
+}
+
+@Suite struct ConfigurationKeyTests {
+    @Test func keyIgnoresArrangement() {
+        let left = [display(.builtin, 2048, 1330, x: -2048), display(.external, 5120, 2160)]
+        let right = [display(.external, 5120, 2160), display(.builtin, 2048, 1330, x: 5120)]
+        #expect(ConfigurationKey.make(left) == "builtin:2048x1330|external:5120x2160")
+        #expect(ConfigurationKey.make(left) == ConfigurationKey.make(right))
+    }
+
+    @Test func differentMonitorSameResolutionIsSameKey() {
+        let office = [display(.builtin, 2048, 1330, uuid: "A"), display(.external, 3840, 2160, uuid: "X")]
+        let meeting = [display(.builtin, 2048, 1330, uuid: "A"), display(.external, 3840, 2160, uuid: "Y")]
+        #expect(ConfigurationKey.make(office) == ConfigurationKey.make(meeting))
+    }
+
+    @Test func identicalDisplaysOrderedLeftToRight() {
+        let a = display(.external, 3840, 2160, x: 3840, uuid: "right")
+        let b = display(.external, 3840, 2160, x: 0, uuid: "left")
+        #expect(ConfigurationKey.ordered([a, b]).map(\.uuid) == ["left", "right"])
+    }
+
+    @Test func describe() {
+        #expect(ConfigurationKey.describe("builtin:2048x1330|external:5120x2160") == "内蔵 2048x1330 ＋ 外部 5120x2160")
+    }
+}
+
+@Suite struct CoordinatesTests {
+    @Test func roundTrip() {
+        let d = Rect(x: -2048, y: 830, width: 2048, height: 1330)
+        let g = Rect(x: -1500, y: 1030, width: 600, height: 400)
+        let l = Coordinates.local(g, in: d)
+        #expect(l == Rect(x: 548, y: 200, width: 600, height: 400))
+        #expect(Coordinates.global(l, in: d) == g)
+    }
+
+    @Test func bestDisplay() {
+        let ds = [Rect(x: -2048, y: 0, width: 2048, height: 1330), Rect(x: 0, y: 0, width: 5120, height: 2160)]
+        #expect(Coordinates.bestDisplay(for: Rect(x: -100, y: 10, width: 400, height: 300), among: ds) == 1)
+        #expect(Coordinates.bestDisplay(for: Rect(x: -1500, y: 10, width: 400, height: 300), among: ds) == 0)
+    }
+}
+
+@Suite struct MatcherTests {
+    @Test func tiers() {
+        let stored = [
+            sw("chrome", "Gmail - Google Chrome", order: 0, wid: 10),
+            sw("chrome", "YouTube - Google Chrome", order: 1),
+            sw("chrome", "Docs", order: 2),
+            sw("chrome", nil, order: 3),
+        ]
+        let live = [
+            WindowCandidate(windowNumber: 10, bundleID: "chrome", title: "changed", orderInApp: 0),
+            WindowCandidate(windowNumber: 21, bundleID: "chrome", title: "YouTube - Google Chrome", orderInApp: 1),
+            WindowCandidate(windowNumber: 22, bundleID: "chrome", title: "Docs - Google Chrome", orderInApp: 2),
+            WindowCandidate(windowNumber: 23, bundleID: "chrome", title: "something", orderInApp: 3),
+        ]
+        let m = Matcher.match(stored: stored, live: live)
+        let byWid = Dictionary(uniqueKeysWithValues: m.map { ($0.windowNumber, $0.tier) })
+        #expect(byWid[10] == .windowNumber)
+        #expect(byWid[21] == .exactTitle)
+        #expect(byWid[22] == .partialTitle)
+        #expect(byWid[23] == .order)
+        #expect(m.count == 4)
+    }
+
+    @Test func ambiguousTitleFallsBackToOrder() {
+        let stored = [sw("t", "Untitled", order: 0), sw("t", "Untitled", order: 1)]
+        let live = [WindowCandidate(windowNumber: 5, bundleID: "t", title: "Untitled", orderInApp: 0),
+                    WindowCandidate(windowNumber: 6, bundleID: "t", title: "Untitled", orderInApp: 1)]
+        let m = Matcher.match(stored: stored, live: live)
+        #expect(m.allSatisfy { $0.tier == .order })
+        #expect(m.first { $0.storedID == stored[0].id }?.windowNumber == 5)
+    }
+
+    @Test func noCrossAppMatch() {
+        let m = Matcher.match(stored: [sw("a", "x", order: 0)],
+                              live: [WindowCandidate(windowNumber: 1, bundleID: "b", title: "x", orderInApp: 0)])
+        #expect(m.isEmpty)
+    }
+
+    @Test func extraWindowsLeftUnmatched() {
+        let m = Matcher.match(stored: [sw("a", nil, order: 0)],
+                              live: [WindowCandidate(windowNumber: 1, bundleID: "a", title: nil, orderInApp: 0),
+                                     WindowCandidate(windowNumber: 2, bundleID: "a", title: nil, orderInApp: 1)])
+        #expect(m.count == 1 && m[0].windowNumber == 1)
+    }
+
+    @Test func assignOrder() {
+        let o = Matcher.assignOrder([("a", 30), ("a", 10), ("b", 5), ("a", 20)])
+        #expect(o[10] == 0 && o[20] == 1 && o[30] == 2 && o[5] == 0)
+    }
+}
+
+@Suite struct SpaceLogicTests {
+    let spaces = DisplaySpaces(displayUUID: "D", spaces: [
+        SpaceSnapshot(id: 184, uuid: "u1", type: 0),
+        SpaceSnapshot(id: 300, uuid: "fs", type: 4),
+        SpaceSnapshot(id: 175, uuid: "u2", type: 0),
+    ], currentID: 184)
+
+    @Test func resolveByUUID() {
+        #expect(SpaceLogic.resolve(StoredSpace(index: 1, uuid: "u2"), storedSpaceCount: 5, current: spaces) == .space(id: 175, uuid: "u2"))
+    }
+
+    @Test func resolveByIndexWhenCountMatches() {
+        #expect(SpaceLogic.resolve(StoredSpace(index: 2, uuid: "gone"), storedSpaceCount: 2, current: spaces) == .space(id: 175, uuid: "u2"))
+    }
+
+    @Test func unreliableWhenCountDiffers() {
+        #expect(SpaceLogic.resolve(StoredSpace(index: 2, uuid: "gone"), storedSpaceCount: 3, current: spaces) == .unreliable)
+    }
+
+    @Test func anyWhenNotRecorded() {
+        #expect(SpaceLogic.resolve(nil, storedSpaceCount: 2, current: spaces) == .any)
+    }
+
+    @Test func stepsCountFullscreenSpaces() {
+        #expect(SpaceLogic.switchSteps(in: spaces, to: 175) == 2)
+        var s = spaces; s.currentID = 175
+        #expect(SpaceLogic.switchSteps(in: s, to: 184) == -2)
+    }
+
+    @Test func normalIndex() {
+        #expect(spaces.normalIndex(of: 175) == 2)
+        #expect(spaces.normalIndex(of: 300) == nil)
+    }
+}
+
+@Suite struct LayoutFileTests {
+    @Test func roundTripAndUpsert() throws {
+        var f = LayoutFile()
+        let l = Layout(configurationKey: "builtin:2048x1330", displays: [], windows: [sw("a", "t", order: 0)],
+                       storedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        f.upsert(l)
+        var l2 = l; l2.id = UUID(); l2.windows = []
+        f.upsert(l2)
+        #expect(f.layouts.count == 1)
+        #expect(f.layout(forKey: "builtin:2048x1330")?.windows.isEmpty == true)
+        let back = try LayoutFile.decode(try f.encode())
+        #expect(back == f)
+    }
+}
+
+@Suite struct SettleTimerTests {
+    @Test func quietPeriod() {
+        var t = SettleTimer(quiet: 6, minAfterWake: 10)
+        let t0 = Date(timeIntervalSince1970: 0)
+        t.noteChange(at: t0)
+        #expect(!t.isReady(at: t0.addingTimeInterval(5)))
+        t.noteChange(at: t0.addingTimeInterval(5))
+        #expect(!t.isReady(at: t0.addingTimeInterval(10)))
+        #expect(t.isReady(at: t0.addingTimeInterval(11)))
+    }
+
+    @Test func wakeMinimum() {
+        var t = SettleTimer(quiet: 6, minAfterWake: 10)
+        let t0 = Date(timeIntervalSince1970: 0)
+        t.noteWake(at: t0)
+        t.noteChange(at: t0.addingTimeInterval(1))
+        #expect(!t.isReady(at: t0.addingTimeInterval(8)))
+        #expect(t.isReady(at: t0.addingTimeInterval(10)))
+        #expect(t.wokeSinceReset)
+    }
+}
