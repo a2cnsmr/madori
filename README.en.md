@@ -7,7 +7,7 @@ as a "layout" (*madori*, Japanese for "floor plan") and puts windows back where 
 The specification ([SPEC.md](SPEC.md)) and the technical verification results
 ([spike/RESULTS.md](spike/RESULTS.md)) are written in Japanese.
 
-- Requires macOS 27 or later, with "Displays have separate Spaces" turned on
+- Requires macOS 26 (Tahoe) or later, with "Displays have separate Spaces" turned on
 - One layout per combination of "built-in / external + logical resolution". Monitors with the same
   resolution share a layout, even if they are different physical monitors (e.g. a 4K monitor at the
   office and another 4K monitor in a meeting room)
@@ -15,7 +15,7 @@ The specification ([SPEC.md](SPEC.md)) and the technical verification results
 
 ## Requirements
 
-- macOS 27 or later
+- macOS 26 (Tahoe) or later (not yet tested on an actual macOS 26 machine)
 - Xcode (or Command Line Tools). Building requires Swift 6
   (building with Command Line Tools only has not been tested)
 - openssl (to create the signing certificate). The script is meant to work with the LibreSSL that ships

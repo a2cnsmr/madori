@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Madori",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS("26.0")],
     targets: [
         // 純粋なロジック（モデル・照合・構成キー）。macOS の API に依存しないのでテストしやすい
         .target(name: "MadoriCore"),
