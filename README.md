@@ -1,5 +1,7 @@
 # Madori（間取り）
 
+日本語 | [English](README.en.md)
+
 モニター上のウィンドウ配置（位置・サイズ・どのモニターか・どの Space か）を「間取り」として保存し、
 元どおりに並べ直す macOS 用のメニューバーアプリ。仕様は [SPEC.md](SPEC.md)、技術検証の結果は
 [spike/RESULTS.md](spike/RESULTS.md)。
