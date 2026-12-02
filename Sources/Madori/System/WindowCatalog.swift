@@ -31,6 +31,8 @@ struct LiveWindow {
 final class WindowCatalog {
     struct Cached { var title: String?; var subrole: String?; var minimized: Bool }
     private var cache: [CGWindowID: Cached] = [:]
+    /// 直前の capture で対象から外したウィンドウと理由（保存時にログへ出す。保存できない原因を調べるため）
+    private(set) var lastDropped: [String] = []
 
     /// - Parameters:
     ///   - spaces: Space の一覧（nil なら Space を扱わない）
@@ -44,17 +46,22 @@ final class WindowCatalog {
 
         // 表示中の Space にあるウィンドウ（AX）
         var axByWid: [CGWindowID: AXUIElement] = [:]
-        var skip = Set<CGWindowID>()
+        var skip: [CGWindowID: String] = [:]
+        // アプリごとの AX の様子（エラー、要素の数、ウィンドウ番号が取れなかった要素の数）
+        var axStatus: [pid_t: (error: AXError, elements: Int, noNumber: Int)] = [:]
         for pid in apps.keys {
-            for el in AX.windows(pid: pid).1 {
-                guard let wid = AX.windowNumber(el) else { continue }
+            let (err, els) = AX.windows(pid: pid)
+            var noNumber = 0
+            defer { axStatus[pid] = (err, els.count, noNumber) }
+            for el in els {
+                guard let wid = AX.windowNumber(el) else { noNumber += 1; continue }
                 let title: String? = AX.attr(el, kAXTitleAttribute)
                 let subrole: String? = AX.attr(el, kAXSubroleAttribute)
                 let minimized: Bool = AX.attr(el, kAXMinimizedAttribute) ?? false
                 let fullscreen: Bool = AX.attr(el, "AXFullScreen") ?? false
                 cache[wid] = Cached(title: title, subrole: subrole, minimized: minimized)
                 if minimized || fullscreen || (subrole != nil && subrole != kAXStandardWindowSubrole as String) {
-                    skip.insert(wid)
+                    skip[wid] = minimized ? "最小化" : fullscreen ? "フルスクリーン" : "サブロールが \(subrole ?? "-")"
                 } else {
                     axByWid[wid] = el
                 }
@@ -70,28 +77,40 @@ final class WindowCatalog {
         let infos = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
         var out: [LiveWindow] = []
         var seen = Set<CGWindowID>()
+        var dropped: [String] = []
         for w in infos {
             guard (w[kCGWindowLayer as String] as? Int) == 0,
                   let wid = w[kCGWindowNumber as String] as? CGWindowID, wid != 0, !seen.contains(wid),
-                  let pid = w[kCGWindowOwnerPID as String] as? pid_t, let app = apps[pid],
-                  !skip.contains(wid) else { continue }
+                  let pid = w[kCGWindowOwnerPID as String] as? pid_t, let app = apps[pid] else { continue }
             let b = w[kCGWindowBounds as String] as? [String: CGFloat] ?? [:]
             let frame = Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
             guard frame.width >= 60, frame.height >= 60 else { continue }
 
+            func drop(_ reason: String) {
+                dropped.append("\(app.localizedName ?? app.bundleIdentifier ?? "?") wid=\(wid) frame=\(frame): \(reason)")
+            }
+            if let reason = skip[wid] { drop("AX で \(reason)"); continue }
+
             var spaceIDs: [UInt64] = []
             if spaces != nil {
                 spaceIDs = SkyLight.spaces(forWindow: wid)
-                guard !spaceIDs.isEmpty else { continue }                         // 補助ウィンドウ
-                if spaceIDs.contains(where: { spaceInfo[$0]?.normal == false }) { continue } // フルスクリーン
+                guard !spaceIDs.isEmpty else { drop("どの Space にも属していない（補助ウィンドウ）"); continue }
+                if spaceIDs.contains(where: { spaceInfo[$0]?.normal == false }) { drop("フルスクリーンの Space にある"); continue }
             }
 
             let ax = axByWid[wid]
             if ax == nil {
                 // AX で見えないウィンドウは、表示中でない Space にあるものだけ対象にする
                 // （表示中の Space にあるのに AX で見えないものは、最小化・パネル等）
-                guard spaces != nil, spaceIDs.allSatisfy({ spaceInfo[$0]?.current == false }) else { continue }
-                if let c = cache[wid], c.minimized || (c.subrole != nil && c.subrole != kAXStandardWindowSubrole as String) { continue }
+                guard spaces != nil, spaceIDs.allSatisfy({ spaceInfo[$0]?.current == false }) else {
+                    let st = axStatus[pid]
+                    drop("表示中の Space にあるのに AX で見えない（spaces=\(spaceIDs)、AX: err=\(st.map { "\($0.error.rawValue)" } ?? "-") 要素=\(st?.elements ?? 0) 番号なし=\(st?.noNumber ?? 0)）")
+                    continue
+                }
+                if let c = cache[wid], c.minimized || (c.subrole != nil && c.subrole != kAXStandardWindowSubrole as String) {
+                    drop("表示中でない Space にあり、前に AX で見たときは\(c.minimized ? "最小化" : "サブロールが \(c.subrole ?? "-")")")
+                    continue
+                }
             }
 
             let displayUUID: String = {
@@ -114,6 +133,7 @@ final class WindowCatalog {
         // 閉じたウィンドウのキャッシュを捨てる
         let alive = Set(infos.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
         cache = cache.filter { alive.contains($0.key) }
+        lastDropped = dropped
         return out
     }
 }

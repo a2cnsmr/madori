@@ -68,6 +68,10 @@ struct Storer {
         for w in newWindows {
             Log.info("  - \(w.bundleID) 「\(w.title ?? "")」 display=\(w.display) space=\(w.space.map { "\($0.index)/\($0.uuid.prefix(8))" } ?? "-") frame=\(w.frame)")
         }
+        if !env.dropped.isEmpty {
+            Log.info("保存の対象から外したウィンドウ: \(env.dropped.count) 枚")
+            for d in env.dropped { Log.info("  x \(d)") }
+        }
         return newWindows.count
     }
 
