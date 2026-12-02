@@ -12,18 +12,22 @@ struct Environment {
     let spacesStatus: SpacesStatus
     let windows: [LiveWindow]
     let appBindings: [String: String]
+    /// 対象から外したウィンドウと理由（ログ用）
+    let dropped: [String]
 
     static func capture(catalog: WindowCatalog) -> Environment {
         let displays = ConfigurationKey.ordered(DisplayService.current())
         let spaces = SpaceService.current()
         let status: SpacesStatus = SpaceService.status == .ok && spaces == nil ? .unavailable : SpaceService.status
+        let windows = catalog.capture(spaces: spaces, displays: displays)
         return Environment(
             displays: displays,
             key: ConfigurationKey.make(displays),
             spaces: spaces,
             spacesStatus: status,
-            windows: catalog.capture(spaces: spaces, displays: displays),
-            appBindings: SpaceService.appBindings())
+            windows: windows,
+            appBindings: SpaceService.appBindings(),
+            dropped: catalog.lastDropped)
     }
 
     /// 構成だけ（ウィンドウを列挙しない、軽い）
