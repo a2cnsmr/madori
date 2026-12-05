@@ -20,8 +20,11 @@ feat!: 設定ファイルの形式を変える      ← 互換性のない変更
 
 1.0.0 に達するまでは、`!` を付けた変更でも minor を上げます。
 
+ブランチ名と、ブランチ内のコミットメッセージには形式の決まりはありません。
+
 ## バージョンとリリース
 
-- 改修の PR では、バージョン（`Resources/Info.plist` の `CFBundleShortVersionString`）や `CHANGELOG.md` を**編集しないでください**
+- 改修の PR では、バージョン（`Resources/Info.plist` の `CFBundleShortVersionString`）、`CHANGELOG.md`、`.release-please-manifest.json` を**編集しないでください**
+- `Resources/Info.plist` のバージョンの行末にある `<!-- x-release-please-version -->` は release-please の目印です。消さないでください
 - main にマージされるたびに、[release-please](https://github.com/googleapis/release-please) が「次のリリース PR」を自動で作成・更新します。この PR に、バージョンの更新と `CHANGELOG.md` の追記が含まれます
 - メンテナーがリリース PR をマージすると、タグ `vX.Y.Z` と GitHub Release が作られます
