@@ -1,5 +1,9 @@
 # Madori
 
+[![release](https://img.shields.io/github/v/release/a2cnsmr/madori?label=release)](https://github.com/a2cnsmr/madori/releases/latest)
+[![license](https://img.shields.io/github/license/a2cnsmr/madori)](LICENSE)
+![macOS](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
+
 [日本語](README.md) | English
 
 A macOS menu bar app that saves your window arrangement — position, size, which display, and which Space —
