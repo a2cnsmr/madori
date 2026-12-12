@@ -1,5 +1,9 @@
 # Madori（間取り）
 
+[![release](https://img.shields.io/github/v/release/a2cnsmr/madori?label=release)](https://github.com/a2cnsmr/madori/releases/latest)
+[![license](https://img.shields.io/github/license/a2cnsmr/madori)](LICENSE)
+![macOS](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
+
 日本語 | [English](README.en.md)
 
 モニター上のウィンドウ配置（位置・サイズ・どのモニターか・どの Space か）を「間取り」として保存し、
