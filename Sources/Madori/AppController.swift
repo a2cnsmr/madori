@@ -65,6 +65,57 @@ final class AppController {
         Permissions.openSettings()
     }
 
+    // MARK: アップデートの確認（SPEC 5.13）
+
+    private(set) var checkingForUpdates = false
+
+    /// メニューから選んだときだけ、GitHub の最新の正式版と比べる（自動では確認しない）。
+    /// ビルド済みのアプリは配布しないので、新しい版があれば手元で更新する手順を案内する
+    func checkForUpdates() {
+        guard !checkingForUpdates else { return }
+        checkingForUpdates = true
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        Task { @MainActor in
+            defer { checkingForUpdates = false }
+            let alert = NSAlert()
+            do {
+                let result = try await UpdateChecker.check(current: current)
+                Log.info("アップデートの確認: \(result)")
+                switch result {
+                case .newer(let latest):
+                    alert.messageText = "新しいバージョン \(latest.version) があります"
+                    alert.informativeText = "今のバージョンは \(current ?? "?") です。\n\n"
+                        + "更新するには、Madori のフォルダで git pull と ./build_app.sh を実行し、"
+                        + "Madori を終了してから起動し直してください（README の「更新」）。"
+                    alert.addButton(withTitle: "リリースノートを開く")
+                    alert.addButton(withTitle: "閉じる")
+                    NSApp.activate()
+                    if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(latest.pageURL) }
+                    return
+                case .upToDate(let latest):
+                    alert.messageText = "最新のバージョンです"
+                    alert.informativeText = "今のバージョンは \(current ?? "?") です（公開中の最新の正式版は \(latest.version)）。"
+                case .noRelease:
+                    alert.messageText = "公開中の正式版はまだありません"
+                    alert.informativeText = "今のバージョンは \(current ?? "?") です。"
+                }
+            } catch UpdateCheckError.unknownCurrentVersion {
+                Log.warn("アップデートの確認: このアプリのバージョンが分からない")
+                alert.alertStyle = .warning
+                alert.messageText = "アップデートを確認できませんでした"
+                alert.informativeText = "このアプリのバージョンが分かりません。"
+            } catch {
+                Log.warn("アップデートの確認に失敗: \(error)")
+                alert.alertStyle = .warning
+                alert.messageText = "アップデートを確認できませんでした"
+                alert.informativeText = "GitHub に接続できませんでした。ネットワークの接続を確かめて、もう一度お試しください。"
+            }
+            alert.addButton(withTitle: "OK")
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+
     // MARK: 操作
 
     func store(_ scope: StoreScope) {
