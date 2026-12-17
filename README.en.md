@@ -27,6 +27,14 @@ The specification ([SPEC.md](SPEC.md)) and the technical verification results
 
 ## Build and run
 
+Prebuilt apps are not distributed. Build Madori on your own Mac.
+
+- The Accessibility permission is tied to the app's code signature. If a distributed app's signature
+  changed with every version, you would have to grant the permission again after each update. When you
+  build locally, the signature is bound to your Mac's certificate, so updating does not revoke the
+  permission (see the notes below)
+- GitHub releases contain only the release notes (what changed), with no app attached
+
 ```sh
 git clone https://github.com/a2cnsmr/madori.git
 cd madori
