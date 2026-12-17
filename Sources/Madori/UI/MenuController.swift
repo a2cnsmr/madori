@@ -33,6 +33,9 @@ final class MenuController: NSObject, NSMenuDelegate {
         let permitted = app.permission == .granted
 
         menu.addItem(item("Madori について", #selector(about)))
+        let update = item("アップデートを確認…", #selector(checkForUpdates))
+        update.isEnabled = !app.checkingForUpdates
+        menu.addItem(update)
         menu.addItem(.separator())
 
         // 状態（「何もしなかった理由」を必ず出す、SPEC 3.0）
@@ -143,6 +146,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
+    @objc private func checkForUpdates() { app.checkForUpdates() }
     @objc private func restore() { app.restoreNow() }
     @objc private func undo() { app.restorer.undo(); refreshIcon() }
     @objc private func storeAll() { app.store(.all) }

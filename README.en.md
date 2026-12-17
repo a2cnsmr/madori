@@ -89,6 +89,7 @@ From the menu bar icon:
 | 未復元 n件 | The waiting list. Each item offers "今すぐ戻す（Space を切り替えて）" (Restore now by switching Spaces) and "戻すのをやめる" (Stop restoring) |
 | 直前の自動復元を取り消す | Undo the last automatic restore triggered by a display change or wake from sleep |
 | 直近の復元結果 | Per-window results of the last restore, including why a window could not be restored |
+| アップデートを確認… | Check for updates: compare this version with the latest release on GitHub. If a newer version exists, update with the steps in "Updating" above |
 
 Automatic restore (each trigger can be turned on/off in Settings; all are on by default):
 connecting/disconnecting a display or changing its resolution, waking from sleep, and launching an app.
