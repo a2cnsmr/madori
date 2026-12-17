@@ -17,10 +17,12 @@ final class MenuController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    /// アイコンの位置（画面座標）。トーストの位置決めに使う（SPEC 9.5）
+    /// アイコンの位置（画面座標）。トーストの位置決めに使う（SPEC 9.5）。
+    /// ボタンを載せたウィンドウはメニューバーより背が高いことがある（外部モニターで高さ 44、メニューバーは 31）ので、
+    /// ウィンドウではなくボタンそのものの位置を返す
     var iconFrame: NSRect? {
-        guard let w = statusItem.button?.window, w.isVisible else { return nil }
-        return w.frame
+        guard let b = statusItem.button, let w = b.window, w.isVisible else { return nil }
+        return w.convertToScreen(b.convert(b.bounds, to: nil))
     }
 
     /// メニューを開く（トーストのクリック）

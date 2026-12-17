@@ -20,6 +20,8 @@ final class ToastController {
     private var hideTimer: Timer?
     private var duration: TimeInterval = ToastController.duration
     private var hovering = false
+    /// 表示のたびに増やす。古い表示の動きの後始末が、新しい表示の位置を上書きしないように
+    private var generation = 0
 
     init(anchor: @escaping () -> NSRect?, onClick: @escaping () -> Void) {
         self.anchor = anchor
@@ -30,6 +32,8 @@ final class ToastController {
         let panel = self.panel ?? makePanel()
         guard let label else { return }
         let wasVisible = panel.isVisible && panel.alphaValue > 0
+        generation += 1
+        let gen = generation
         label.stringValue = text
         label.setAccessibilityLabel(text)
 
@@ -46,11 +50,19 @@ final class ToastController {
             panel.setFrame(NSRect(origin: start, size: frameSize), display: false)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
+            let final = NSRect(origin: origin, size: frameSize)
+            NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.18
                 panel.animator().alphaValue = 1
-                if !reduceMotion { panel.animator().setFrameOrigin(origin) }
-            }
+                // setFrameOrigin は animator を通しても動かない（開始位置のまま残った）ので、setFrame を使う
+                if !reduceMotion { panel.animator().setFrame(final, display: true) }
+            }, completionHandler: {
+                MainActor.assumeIsolated { [weak self] in
+                    // 動きが途中で止まっても、最後は必ず決めた位置に置く
+                    guard self?.generation == gen, panel.frame != final else { return }
+                    panel.setFrame(final, display: true)
+                }
+            })
         }
 
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -85,18 +97,22 @@ final class ToastController {
     private func position(for size: NSSize) -> NSPoint {
         if let a = anchor(), let screen = NSScreen.screens.first(where: { $0.frame.intersects(a) }), Self.isUsable(a, on: screen) {
             let x = min(max(a.midX - size.width / 2, screen.visibleFrame.minX + 4), screen.visibleFrame.maxX - size.width - 4)
-            return NSPoint(x: x, y: a.minY - Self.gap - size.height)
+            // 縦はメニューバーの下端を基準にする（アイコンの下端はメニューバーの中にある）
+            return NSPoint(x: x, y: min(a.minY, screen.visibleFrame.maxY) - Self.gap - size.height)
         }
         let screen = NSScreen.main ?? NSScreen.screens.first
+        Log.info("トーストの位置: アイコンの位置が使えないため、画面上端の中央に出す（アイコン: \(anchor().map { "\($0)" } ?? "取れない")）")
         let f = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         return NSPoint(x: f.midX - size.width / 2, y: f.maxY - Self.gap - size.height)
     }
 
     /// アイコンが画面上に見えているか。メニューバーが隠れている・ノッチの裏にある等は使わない
     private static func isUsable(_ a: NSRect, on screen: NSScreen) -> Bool {
-        guard a.width > 0, a.height > 0, screen.frame.contains(a) else { return false }
-        // メニューバーが出ていれば、アイコンは画面の上端にあり、表示領域（visibleFrame）の上に来る
-        guard a.minY >= screen.visibleFrame.maxY - 1 else { return false }
+        let center = NSPoint(x: a.midX, y: a.midY)
+        guard a.width > 0, a.height > 0, screen.frame.contains(center) else { return false }
+        // メニューバーが出ていれば、アイコンの中心はメニューバーの中（表示領域 visibleFrame より上）にある。
+        // メニューバーを自動で隠しているときは visibleFrame が画面の上端まで広がるので、ここで外れる
+        guard center.y >= screen.visibleFrame.maxY else { return false }
         // ノッチの裏（左右の補助領域のどちらにも入っていない）
         if screen.safeAreaInsets.top > 0 {
             let areas = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
