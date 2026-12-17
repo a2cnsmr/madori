@@ -218,3 +218,29 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
         #expect(AutoRestoreDecision.decide(previous: s1, current: s2, woke: true, autoOnDisplayChange: true, autoOnWake: false).restore)
     }
 }
+
+@Suite struct UpdateCheckTests {
+    @Test func parsesVersions() {
+        #expect(AppVersion("v1.2.3")?.parts == [1, 2, 3])
+        #expect(AppVersion("0.1.0")?.description == "0.1.0")
+        #expect(AppVersion("1.2.x") == nil)
+        #expect(AppVersion("") == nil)
+    }
+
+    @Test func comparesNumerically() {
+        #expect(AppVersion("0.9.0")! < AppVersion("0.10.0")!)
+        #expect(AppVersion("1.2")! == AppVersion("1.2.0")!)
+        #expect(!(AppVersion("0.2.0")! < AppVersion("0.1.9")!))
+    }
+
+    @Test func parsesLatestRelease() {
+        let ok = #"{"tag_name":"v0.2.0","html_url":"https://github.com/a2cnsmr/madori/releases/tag/v0.2.0","prerelease":false,"draft":false}"#
+        let r = LatestRelease.parse(Data(ok.utf8))
+        #expect(r?.version == AppVersion("0.2.0"))
+        #expect(r?.pageURL.absoluteString == "https://github.com/a2cnsmr/madori/releases/tag/v0.2.0")
+
+        let pre = #"{"tag_name":"v0.3.0","html_url":"https://example.com","prerelease":true}"#
+        #expect(LatestRelease.parse(Data(pre.utf8)) == nil)
+        #expect(LatestRelease.parse(Data("{}".utf8)) == nil)
+    }
+}
