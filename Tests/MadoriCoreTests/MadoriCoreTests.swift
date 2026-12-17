@@ -218,3 +218,46 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
         #expect(AutoRestoreDecision.decide(previous: s1, current: s2, woke: true, autoOnDisplayChange: true, autoOnWake: false).restore)
     }
 }
+
+@Suite struct RestoreToastTests {
+    typealias T = RestoreToast.Tally
+
+    @Test func nothingMatched() {
+        #expect(RestoreToast.message(T()) == "戻せるウィンドウが見つかりませんでした")
+        // 照合できなかったもの・以前からの待機があっても、照合ゼロなら同じ
+        #expect(RestoreToast.message(T(notFound: 2, pendingTotal: 3)) == "戻せるウィンドウが見つかりませんでした")
+    }
+
+    @Test func allInPlace() {
+        #expect(RestoreToast.message(T(inPlace: 4)) == "間取りどおりです")
+    }
+
+    @Test func joinsNonZeroParts() {
+        #expect(RestoreToast.message(T(moved: 3)) == "3枚戻しました")
+        #expect(RestoreToast.message(T(moved: 3, queued: 2, pendingTotal: 2)) == "3枚戻しました・2枚は待機中")
+        #expect(RestoreToast.message(T(moved: 3, notFound: 1)) == "3枚戻しました・1枚は戻せませんでした")
+        #expect(RestoreToast.message(T(moved: 3, queued: 2, failedMatched: 1, pendingTotal: 2))
+                == "3枚戻しました・2枚は待機中・1枚は戻せませんでした")
+        #expect(RestoreToast.message(T(queued: 2, pendingTotal: 2)) == "2枚は待機中")
+        #expect(RestoreToast.message(T(queued: 2, failedMatched: 1, pendingTotal: 2)) == "2枚は待機中・1枚は戻せませんでした")
+    }
+
+    @Test func matchedButAllFailed() {
+        #expect(RestoreToast.message(T(failedMatched: 1)) == "1枚は戻せませんでした")
+        #expect(RestoreToast.message(T(failedMatched: 1, notFound: 2)) == "3枚は戻せませんでした")
+    }
+
+    @Test func inPlaceWithOlderPending() {
+        // 今回はすべて元の位置でも、以前からの待機が残っていれば待機中と出す
+        #expect(RestoreToast.message(T(inPlace: 2, pendingTotal: 1)) == "1枚は待機中")
+    }
+
+    @Test func whenToShow() {
+        #expect(RestoreToast.shouldShow(T(), kind: .restore))
+        #expect(!RestoreToast.shouldShow(T(), kind: .undo))
+        #expect(RestoreToast.shouldShow(T(inPlace: 1), kind: .undo))
+        #expect(!RestoreToast.shouldShow(T(pendingTotal: 2), kind: .pendingReview))
+        #expect(RestoreToast.shouldShow(T(moved: 1), kind: .pendingReview))
+        #expect(RestoreToast.shouldShow(T(failedMatched: 1), kind: .pendingReview))
+    }
+}

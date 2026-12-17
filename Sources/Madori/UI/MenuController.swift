@@ -17,6 +17,17 @@ final class MenuController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
     }
 
+    /// アイコンの位置（画面座標）。トーストの位置決めに使う（SPEC 9.5）
+    var iconFrame: NSRect? {
+        guard let w = statusItem.button?.window, w.isVisible else { return nil }
+        return w.frame
+    }
+
+    /// メニューを開く（トーストのクリック）
+    func openMenu() {
+        statusItem.button?.performClick(nil)
+    }
+
     /// 待機中があるときはアイコンで知らせる
     func refreshIcon() {
         let attention = !app.restorer.pending.isEmpty || app.permission != .granted
