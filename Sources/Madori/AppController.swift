@@ -11,6 +11,7 @@ final class AppController {
     private(set) var permission: PermissionState = .notGranted
     private var auto: AutoRestore!
     private var menu: MenuController!
+    private var toast: ToastController!
     private(set) var windows: WindowPresenter!
     private let hotKeys = HotKeys()
     private var permissionTimer: Timer?
@@ -24,6 +25,9 @@ final class AppController {
         Log.info("構成: \(ConfigurationKey.describe(Environment.currentKey()))、Spaces: \(SpaceService.status)")
         windows = WindowPresenter(app: self)
         menu = MenuController(app: self)
+        toast = ToastController(anchor: { [weak self] in self?.menu.iconFrame },
+                                onClick: { [weak self] in self?.menu.openMenu() })
+        restorer.onToast = { [weak self] text, hasPending in self?.toast.show(text, hasPending: hasPending) }
         auto = AutoRestore(catalog: catalog, store: store, restorer: restorer, settings: settings,
                            isPermitted: { [weak self] in self?.permission == .granted })
         auto.onStateChange = { [weak self] in self?.menu.refreshIcon() }

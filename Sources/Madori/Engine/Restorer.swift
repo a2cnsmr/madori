@@ -73,6 +73,8 @@ struct ResultEntry: Identifiable {
     let label: String
     let outcome: RestoreOutcome
     let tier: MatchTier?
+    /// 戻せなかったが、待機リストに戻した（今すぐ戻す）。トーストでは待機中として数える
+    var requeued = false
 }
 
 struct PendingEntry: Identifiable {
@@ -93,6 +95,14 @@ enum RestoreTrigger: String {
     case undo = "取り消し"
     case pending = "待機リスト"
     case force = "今すぐ戻す"
+
+    var toastKind: RestoreToast.Kind {
+        switch self {
+        case .manual, .display, .wake, .appLaunch, .force: .restore
+        case .undo: .undo
+        case .pending: .pendingReview
+        }
+    }
 }
 
 /// 復元（SPEC 5.3〜5.7）
@@ -102,6 +112,8 @@ final class Restorer: ObservableObject {
     @Published private(set) var lastResults: [ResultEntry] = []
     @Published private(set) var lastSummary: String?
     @Published private(set) var undoAvailable = false
+    /// 復元結果のトーストを出す（SPEC 5.12）。引数は文言と、待機中のものがあるか
+    var onToast: ((_ text: String, _ hasPending: Bool) -> Void)?
 
     private let catalog: WindowCatalog
     private let settings: AppSettings
@@ -254,7 +266,9 @@ final class Restorer: ObservableObject {
     func cancel(_ ids: Set<UUID>) {
         let removed = pending.filter { ids.contains($0.id) }
         pending.removeAll { ids.contains($0.id) }
-        record(removed.map { ResultEntry(label: $0.label, outcome: .cancelled, tier: $0.tier) }, trigger: .pending, layout: nil, replace: false)
+        // 「戻すのをやめる」は復元ではないので、トーストは出さない（SPEC 5.12）
+        record(removed.map { ResultEntry(label: $0.label, outcome: .cancelled, tier: $0.tier) }, trigger: .pending, layout: nil,
+               replace: false, toast: false)
     }
 
     /// モニター構成が変わったら待機リストは作り直す（SPEC 5.5）
@@ -281,7 +295,7 @@ final class Restorer: ObservableObject {
         // 構成が変わった・閉じられた・やめた、のときだけ）
         var requeue: [PendingEntry] = []
         func fail(_ e: PendingEntry, _ o: RestoreOutcome) {
-            results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier))
+            results.append(ResultEntry(label: e.label, outcome: o, tier: e.tier, requeued: true))
             requeue.append(e)
         }
         // ほかのモニターへ逃がしたウィンドウ。戻せなかったら、モニターの表示を元の Space に戻したあとで
@@ -398,17 +412,20 @@ final class Restorer: ObservableObject {
         let wids = Set(snap.keys)
         pending.removeAll { wids.contains($0.windowNumber) }
         var results: [ResultEntry] = []
+        // すでに退避した位置にあるものは結果に入れないが、トーストでは「元の位置にあった」に数える（SPEC 9.5）
+        var alreadyInPlace = 0
         for (wid, s) in snap {
             guard let w = env.window(wid) else { continue }
-            if w.frame.isClose(to: s.target.frame), w.displayUUID == s.target.displayUUID { continue }
+            if w.frame.isClose(to: s.target.frame), w.displayUUID == s.target.displayUUID { alreadyInPlace += 1; continue }
             results.append(apply(w, s.target, env: env, tier: nil))
         }
-        record(results, trigger: .undo, layout: nil)
+        record(results, trigger: .undo, layout: nil, extraInPlace: alreadyInPlace)
     }
 
     // MARK: 結果の記録
 
-    private func record(_ results: [ResultEntry], trigger: RestoreTrigger, layout: String?, replace: Bool = true) {
+    private func record(_ results: [ResultEntry], trigger: RestoreTrigger, layout: String?, replace: Bool = true,
+                        toast: Bool = true, extraInPlace: Int = 0) {
         if replace { lastResults = results } else { lastResults = results + lastResults }
         if lastResults.count > 200 { lastResults = Array(lastResults.prefix(200)) }
 
@@ -422,6 +439,31 @@ final class Restorer: ObservableObject {
         for r in results {
             Log.info("  - \(r.label): \(r.outcome.text)\(r.tier.map { " [\($0.label)]" } ?? "")")
         }
+
+        guard toast, let onToast else { return }
+        var t = toastTally(results)
+        t.inPlace += extraInPlace
+        guard RestoreToast.shouldShow(t, kind: trigger.toastKind) else { return }
+        onToast(RestoreToast.message(t), t.pendingTotal > 0)
+    }
+
+    /// トーストの数え方で数え直す（SPEC 5.12、9.5）。既存の集計（lastSummary）とは数え方が違う
+    private func toastTally(_ results: [ResultEntry]) -> RestoreToast.Tally {
+        var t = RestoreToast.Tally(pendingTotal: pending.count)
+        for r in results {
+            // 待機リストに戻したものは m に入るので、戻せなかったものとしては数えない（二重に数えない）
+            if r.requeued { t.queued += 1; continue }
+            switch r.outcome {
+            case .restored(let already, _): if already { t.inPlace += 1 } else { t.moved += 1 }
+            case .pending: t.queued += 1
+            case .notFound: t.notFound += 1
+            case .rejected, .spaceMismatch, .switchFailed, .noOtherDisplay, .parkFailed, .noPermission: t.failedMatched += 1
+            // 閉じられた・手で動かされた・やめた、は失敗に数えない。
+            // 逃がしたウィンドウを戻せなかった（rollbackFailed）は、同じウィンドウの失敗が別に記録されているので数えない
+            case .closed, .userMoved, .cancelled, .rollbackFailed: break
+            }
+        }
+        return t
     }
 
     private func label(_ sw: StoredWindow) -> String {
