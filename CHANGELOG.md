@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/a2cnsmr/madori/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### 新機能
+
+* ビルド済みのアプリを zip で配布する ([#14](https://github.com/a2cnsmr/madori/issues/14)) ([975d0c5](https://github.com/a2cnsmr/madori/commit/975d0c51ca9fdf37770a14dad1d2843d87612c44))
+* 保存した枚数をトーストで知らせる ([#12](https://github.com/a2cnsmr/madori/issues/12)) ([737c8fd](https://github.com/a2cnsmr/madori/commit/737c8fdc489c84775fd792c1323401abb7af6721))
+
 ## [0.3.0](https://github.com/a2cnsmr/madori/compare/v0.2.0...v0.3.0) (2026-12-17)
 
 
