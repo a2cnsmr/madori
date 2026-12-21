@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Madori.app をビルドして署名する。出力: build/Madori.app
+# Madori.app を手元用にビルドして署名する。出力: build/Madori.app
+# （配布版は scripts/build-release.sh。証明書が違う）
 #
 # 使い方:
 #   ./scripts/build-app.sh                 # release ビルド
@@ -14,6 +15,7 @@
 #     （spike/RESULTS.md）
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/sign.zsh
 
 CONFIG=${1:-release}
 APP=build/Madori.app
@@ -41,7 +43,7 @@ else
         ./scripts/setup-signing.sh
     fi
     security unlock-keychain -p madori-dev "$LOCAL_KC"
-    codesign --force --options runtime --keychain "$LOCAL_KC" --sign "$LOCAL_IDENTITY" "$APP"
+    sign_app "$LOCAL_IDENTITY" "$LOCAL_KC" "$APP"
     SIGNED_WITH="$LOCAL_IDENTITY（.signing/ の自己署名の証明書）"
 fi
 REQ=$(codesign -dr - "$APP" 2>&1 | grep -o 'designated => .*' || true)

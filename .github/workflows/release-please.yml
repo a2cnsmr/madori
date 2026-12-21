@@ -1,5 +1,6 @@
 # main への push ごとに、次のリリース PR を作成・更新する。
-# リリース PR をマージすると、タグ（vX.Y.Z）と GitHub Release が作られる。
+# リリース PR をマージすると、タグ（vX.Y.Z）と GitHub Release が作られ、
+# 続けて release-zip.yml がアプリの zip を添付する。
 name: release-please
 
 on:
@@ -13,8 +14,21 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  zip:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release-zip.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    # 呼び出し先のジョブが Environment「release」の Secrets を読むために必要
+    secrets: inherit

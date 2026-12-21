@@ -1,6 +1,8 @@
 .build/
 build/
 .signing/
+*.p12
+*.zip
 spike/build/
 spike/out/
 .idea/

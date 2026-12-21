@@ -20,20 +20,29 @@ The specification ([SPEC.md](SPEC.md)) and the technical verification results
 ## Requirements
 
 - macOS 26 (Tahoe) or later (not yet tested on an actual macOS 26 machine)
+- The prebuilt app is for Apple silicon Macs
+
+## Install
+
+Download `Madori-x.y.z.zip` from [Releases](https://github.com/a2cnsmr/madori/releases), unzip it, and move
+`Madori.app` to the Applications folder.
+
+The app is not notarized by Apple, so macOS blocks a downloaded copy the first time you open it.
+Open it in one of these ways. **You need to do this again after every update.**
+
+- Try to open it once, then choose System Settings → Privacy & Security → Open Anyway
+- Run `xattr -dr com.apple.quarantine /Applications/Madori.app` in Terminal
+
+Every release is signed with the same certificate, so updating does not revoke the Accessibility permission.
+
+## Build it yourself
+
+You need:
+
 - Xcode (or Command Line Tools). Building requires Swift 6
   (building with Command Line Tools only has not been tested)
 - openssl (to create the signing certificate). The script is meant to work with the LibreSSL that ships
   with macOS, but this has not been tested. If it fails, run `brew install openssl`
-
-## Build and run
-
-Prebuilt apps are not distributed. Build Madori on your own Mac.
-
-- The Accessibility permission is tied to the app's code signature. If a distributed app's signature
-  changed with every version, you would have to grant the permission again after each update. When you
-  build locally, the signature is bound to your Mac's certificate, so updating does not revoke the
-  permission (see the notes below)
-- GitHub releases contain only the release notes (what changed), with no app attached
 
 ```sh
 git clone https://github.com/a2cnsmr/madori.git
@@ -52,6 +61,8 @@ swift test                      # unit tests for MadoriCore
   run `SIGN_IDENTITY="certificate name" ./build_app.sh`. Changing the certificate changes the signing
   requirement, so you will need to grant the Accessibility permission again
 - `./build_app.sh debug` makes a debug build
+- Local builds and releases use different certificates. When you switch between them, grant the
+  Accessibility permission again
 
 ## First run
 
@@ -70,6 +81,10 @@ Notes:
   restricted by policy. If you cannot turn the permission on, ask your administrator
 
 ## Updating
+
+Prebuilt app: quit Madori and replace it with the `Madori.app` from the new zip (macOS blocks it again, as on first install).
+
+If you build it yourself:
 
 ```sh
 git pull
