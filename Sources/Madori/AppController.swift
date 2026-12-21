@@ -70,7 +70,7 @@ final class AppController {
     private(set) var checkingForUpdates = false
 
     /// メニューから選んだときだけ、GitHub の最新の正式版と比べる（自動では確認しない）。
-    /// ビルド済みのアプリは配布しないので、新しい版があれば手元で更新する手順を案内する
+    /// ダウンロードや更新は自動では行わず、リリースのページを開けるようにする
     func checkForUpdates() {
         guard !checkingForUpdates else { return }
         checkingForUpdates = true
@@ -85,9 +85,10 @@ final class AppController {
                 case .newer(let latest):
                     alert.messageText = "新しいバージョン \(latest.version) があります"
                     alert.informativeText = "今のバージョンは \(current ?? "?") です。\n\n"
-                        + "更新するには、Madori のフォルダで git pull と ./build_app.sh を実行し、"
-                        + "Madori を終了してから起動し直してください（README の「更新」）。"
-                    alert.addButton(withTitle: "リリースノートを開く")
+                        + "リリースのページから zip をダウンロードし、Madori を終了してから、"
+                        + "アプリケーションフォルダの Madori を置き換えてください。\n\n"
+                        + "自分でビルドしている場合は、git pull と ./build_app.sh で更新します（README の「更新」）。"
+                    alert.addButton(withTitle: "リリースのページを開く")
                     alert.addButton(withTitle: "閉じる")
                     NSApp.activate()
                     if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(latest.pageURL) }
