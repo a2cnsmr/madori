@@ -118,13 +118,17 @@ final class AppController {
 
     // MARK: 操作
 
+    /// 保存する。結果はトーストでも知らせる（SPEC 5.2、5.12）
     func store(_ scope: StoreScope) {
-        guard permission == .granted else { notify("権限がないため保存できません"); return }
+        guard permission == .granted else {
+            notify("権限がないため保存できません", toast: "権限がないため保存できません")
+            return
+        }
         let env = Environment.capture(catalog: catalog)
         if let n = Storer(store: store, settings: settings).run(scope, env: env) {
-            notify("\(n) 枚のウィンドウを保存しました（\(ConfigurationKey.describe(env.key))）")
+            notify("\(n) 枚のウィンドウを保存しました（\(ConfigurationKey.describe(env.key))）", toast: "\(n)枚保存しました")
         } else {
-            notify("保存できるウィンドウがありませんでした")
+            notify("保存できるウィンドウがありませんでした", toast: "保存できるウィンドウがありませんでした")
         }
     }
 
@@ -172,10 +176,11 @@ final class AppController {
         menu.refreshIcon()
     }
 
-    /// 静かに知らせる（ログと、メニューの「直近の操作」に残す）
-    private func notify(_ text: String) {
+    /// 静かに知らせる（ログと、メニューの「直近の操作」に残す）。toast を渡せばトーストも出す
+    private func notify(_ text: String, toast toastText: String? = nil) {
         Log.info(text)
         lastNotice = (Date(), text)
+        if let toastText { toast.show(toastText, hasPending: false) }
     }
     private(set) var lastNotice: (time: Date, text: String)?
 }
