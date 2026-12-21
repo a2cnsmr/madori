@@ -41,6 +41,13 @@ struct Storer {
                 windowNumber: w.windowNumber)
         }
 
+        // 1枚もなければ、保存済みの間取りを空で上書きしない
+        guard !newWindows.isEmpty else {
+            Log.info("保存: 対象のウィンドウが 0 枚のため、間取りは変えない（\(scopeLabel(scope))）")
+            logDropped(env)
+            return nil
+        }
+
         let displays = env.displays.enumerated().map { i, d in
             StoredDisplay(index: i, kind: d.kind, size: Size(width: d.bounds.width, height: d.bounds.height),
                           spaceCount: env.spaces?[d.uuid]?.normalSpaces.count ?? 0, reference: d.reference)
@@ -68,11 +75,14 @@ struct Storer {
         for w in newWindows {
             Log.info("  - \(w.bundleID) 「\(w.title ?? "")」 display=\(w.display) space=\(w.space.map { "\($0.index)/\($0.uuid.prefix(8))" } ?? "-") frame=\(w.frame)")
         }
-        if !env.dropped.isEmpty {
-            Log.info("保存の対象から外したウィンドウ: \(env.dropped.count) 枚")
-            for d in env.dropped { Log.info("  x \(d)") }
-        }
+        logDropped(env)
         return newWindows.count
+    }
+
+    private func logDropped(_ env: Environment) {
+        guard !env.dropped.isEmpty else { return }
+        Log.info("保存の対象から外したウィンドウ: \(env.dropped.count) 枚")
+        for d in env.dropped { Log.info("  x \(d)") }
     }
 
     private func storedSpace(for w: LiveWindow, display: DisplaySnapshot, env: Environment) -> StoredSpace? {
