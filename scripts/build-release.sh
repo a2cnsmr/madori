@@ -2,13 +2,32 @@
 # 配布版の build/release/Madori.app を作り、配布用の証明書で署名する。
 # GitHub Actions では環境変数 SIGNING_P12_BASE64 と SIGNING_P12_PASSWORD を使い、
 # 手元では .signing/release/ の証明書を使う。署名用のキーチェーンは終了時に消す
+#
+# 使い方:
+#   scripts/build-release.sh         # ビルドして署名する
+#   scripts/build-release.sh build   # ビルドだけ（秘密鍵は不要）
+#   scripts/build-release.sh sign    # ビルド済みのアプリに署名するだけ
+# GitHub Actions では build と sign を別のステップで動かし、ビルド中は秘密鍵がどこにもないようにする
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/sign.zsh
 APP=build/release/Madori.app
+MODE=${1:-all}
+case "$MODE" in all|build|sign) ;; *) echo "使い方: $0 [build|sign]" >&2; exit 1 ;; esac
 EXPECTED=$(<Resources/release-cert.sha1)
 
-# ビルド中のプロセスに秘密情報を渡さない
+if [[ "$MODE" != sign ]]; then
+  swift build -c release --product Madori
+  rm -rf "$APP"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  cp "$(swift build -c release --show-bin-path)/Madori" "$APP/Contents/MacOS/Madori"
+  cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+  cp Resources/Info.plist "$APP/Contents/Info.plist"
+fi
+if [[ "$MODE" == build ]]; then echo "built (unsigned): $PWD/$APP"; exit 0; fi
+[[ -d "$APP" ]] || { echo "$APP がありません。先に build を実行してください" >&2; exit 1; }
+
+# 以降で動かすコマンドに秘密情報を渡さない
 P12_BASE64=${SIGNING_P12_BASE64:-}; P12_PASSWORD=${SIGNING_P12_PASSWORD:-}
 unset SIGNING_P12_BASE64 SIGNING_P12_PASSWORD
 
@@ -24,13 +43,6 @@ else
   echo "配布用の証明書がありません（SIGNING_P12_BASE64 または .signing/release/）" >&2
   exit 1
 fi
-
-swift build -c release --product Madori
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/Madori" "$APP/Contents/MacOS/Madori"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 KEYCHAIN_PASSWORD=$(/usr/bin/openssl rand -hex 24)
 security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"

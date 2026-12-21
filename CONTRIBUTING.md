@@ -38,5 +38,6 @@ feat!: 設定ファイルの形式を変える      ← 互換性のない変更
 - `scripts/create-release-cert.sh` で作った証明書を、GitHub の Environment「release」の Secrets（`SIGNING_P12_BASE64` と `SIGNING_P12_PASSWORD`）に登録します。リポジトリ全体の Secrets には置きません
 - Environment「release」は、メンテナーの承認を必須にし、`main` からの実行だけを許可します
 - ワークフローで使う外部の Action は、タグではなくコミットの SHA で指定します。更新する時は、行末のコメントのバージョンも直してください
+- 秘密鍵は署名のステップだけに渡し、テストとビルドには渡しません。`main` の履歴にないタグは署名しません
 - 証明書の指紋を `Resources/release-cert.sha1` に置き、違う証明書では署名しないようにしています
 - 証明書と秘密鍵、パスワードはコミットしないでください

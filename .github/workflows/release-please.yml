@@ -30,5 +30,8 @@ jobs:
     uses: ./.github/workflows/release-zip.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
-    # 呼び出し先のジョブが Environment「release」の Secrets を読むために必要
-    secrets: inherit
+    # Environment「release」の Secrets も、ここで渡さないと呼び出し先では空になる。
+    # 使うものだけを名前で渡す（値は、承認後に呼び出し先のジョブで Environment から入る）
+    secrets:
+      SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+      SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
