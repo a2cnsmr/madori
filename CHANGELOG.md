@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/a2cnsmr/madori/compare/v0.4.0...v0.4.1) (2026-12-21)
+
+
+### 不具合の修正
+
+* 保存できるウィンドウがないときに間取りを空で上書きしない ([#16](https://github.com/a2cnsmr/madori/issues/16)) ([48fd432](https://github.com/a2cnsmr/madori/commit/48fd432541a946e094b083bed61a61d8d5dd4969))
+
 ## [0.4.0](https://github.com/a2cnsmr/madori/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
