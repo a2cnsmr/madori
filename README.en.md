@@ -61,6 +61,7 @@ swift test                      # unit tests for MadoriCore
   run `SIGN_IDENTITY="certificate name" ./build_app.sh`. Changing the certificate changes the signing
   requirement, so you will need to grant the Accessibility permission again
 - `./build_app.sh debug` makes a debug build
+- `./build_app.sh dev` makes `build/Madori_dev.app`, a separate app for testing changes ([CONTRIBUTING.md](CONTRIBUTING.md), in Japanese)
 - Local builds and releases use different certificates. When you switch between them, grant the
   Accessibility permission again
 
