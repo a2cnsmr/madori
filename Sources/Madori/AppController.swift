@@ -144,6 +144,20 @@ final class AppController {
         menu.refreshIcon()
     }
 
+    /// アクティブな画面のウィンドウをタイル状に並べる（SPEC 5.15）
+    func tile() {
+        let text: String
+        if permission != .granted {
+            text = "権限がないため並べられません"
+        } else if restorer.busy {
+            text = "Space を切り替えて戻している間は並べられません"
+        } else {
+            text = Tiler(catalog: catalog, restorer: restorer, settings: settings).run()
+        }
+        notify(text, toast: text)
+        menu.refreshIcon()
+    }
+
     func force(_ ids: Set<UUID>) {
         Task {
             await restorer.forceRestore(ids)
@@ -154,6 +168,7 @@ final class AppController {
     func applyHotKeys() {
         hotKeys.set(.store, settings.storeHotKey) { [weak self] in self?.store(.all) }
         hotKeys.set(.restore, settings.restoreHotKey) { [weak self] in self?.restoreNow() }
+        hotKeys.set(.tile, settings.tileHotKey) { [weak self] in self?.tile() }
     }
 
     func handle(_ url: URL) {
@@ -169,6 +184,7 @@ final class AppController {
             default: store(.all)
             }
         case "restore": restoreNow()
+        case "tile": tile()
         case "undo": restorer.undo()
         case "force-pending": force(Set(restorer.pending.map(\.id)))
         case "cancel-pending": restorer.cancel(Set(restorer.pending.map(\.id)))

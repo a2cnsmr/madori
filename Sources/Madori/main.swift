@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         c.start()
     }
 
-    /// madori://store?scope=all|app|window, madori://restore, madori://undo, madori://force-pending, madori://cancel-pending
+    /// madori://store?scope=all|app|window, madori://restore, madori://tile, madori://undo, madori://force-pending, madori://cancel-pending
     /// ショートカット.app やスクリプトから操作するため
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { controller?.handle(url) }

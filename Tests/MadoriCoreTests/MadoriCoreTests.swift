@@ -53,6 +53,69 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
     }
 }
 
+@Suite struct TileLayoutTests {
+    @Test func rowsFollowTheShapeOfTheScreen() {
+        // 横長の外部モニター（5120x2160 からメニューバーを除いた領域）
+        let wide = (1...9).map { TileLayout.rows(count: $0, width: 5120, height: 2130) }
+        #expect(wide == [[1], [2], [3], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [5, 4]])
+        // 内蔵モニター
+        let builtin = (1...9).map { TileLayout.rows(count: $0, width: 2048, height: 1285) }
+        #expect(builtin == [[1], [2], [2, 1], [2, 2], [3, 2], [3, 3], [4, 3], [3, 3, 2], [3, 3, 3]])
+        // 縦置き
+        #expect(TileLayout.rows(count: 2, width: 1080, height: 1890) == [1, 1])
+        #expect(TileLayout.rows(count: 0, width: 100, height: 100) == [])
+    }
+
+    @Test func framesFillTheAreaWithoutGapsOrOverlaps() {
+        let area = Rect(x: -2048, y: 875, width: 2047, height: 1285)
+        for n in 1...30 {
+            let fs = TileLayout.frames(count: n, in: area)
+            #expect(fs.count == n)
+            #expect(fs.reduce(0) { $0 + $1.width * $1.height } == area.width * area.height)
+            #expect(fs.allSatisfy { TileLayout.fits($0, in: area, tolerance: 0) })
+            for i in fs.indices { for j in fs.indices where i < j {
+                let r = fs[i].cgRect.intersection(fs[j].cgRect)
+                #expect(r.isNull || r.width == 0 || r.height == 0)
+            } }
+        }
+    }
+
+    @Test func framesGoLeftToRightThenDown() {
+        #expect(TileLayout.frames(count: 3, in: Rect(x: 10, y: 20, width: 1600, height: 1000)) == [
+            Rect(x: 10, y: 20, width: 800, height: 500), Rect(x: 810, y: 20, width: 800, height: 500),
+            Rect(x: 10, y: 520, width: 1600, height: 500),
+        ])
+    }
+
+    @Test func fitsAllowsSmallerButNotLarger() {
+        let cell = Rect(x: 100, y: 100, width: 500, height: 400)
+        #expect(TileLayout.fits(Rect(x: 100, y: 100, width: 493, height: 388), in: cell))
+        #expect(!TileLayout.fits(Rect(x: 100, y: 100, width: 640, height: 400), in: cell))
+        #expect(!TileLayout.fits(Rect(x: 0, y: 100, width: 300, height: 300), in: cell))
+    }
+
+    @Test func shiftedKeepsLargeWindowsOnScreen() {
+        let area = Rect(x: 0, y: 45, width: 2048, height: 1285)
+        #expect(TileLayout.shifted(Rect(x: 1536, y: 45, width: 800, height: 600), into: area) == Rect(x: 1248, y: 45, width: 800, height: 600))
+        #expect(TileLayout.shifted(Rect(x: 10, y: 60, width: 3000, height: 600), into: area).x == 0)
+    }
+
+    @Test func message() {
+        #expect(TileLayout.message(placed: 4, overflowed: 0) == "4枚並べました")
+        #expect(TileLayout.message(placed: 4, overflowed: 1) == "4枚並べました・1枚は枠に収まりませんでした")
+        #expect(TileLayout.message(placed: 0, overflowed: 1) == "1枚は枠に収まりませんでした")
+        #expect(TileLayout.message(placed: 0, overflowed: 0) == "並べられるウィンドウがありませんでした")
+    }
+
+    @Test func flipsAppKitCoordinates() {
+        // 内蔵が主画面（高さ 1330、メニューバー 45）。外部はその右に、下端をそろえて置く
+        #expect(Coordinates.flipped(Rect(x: 0, y: 0, width: 2048, height: 1285), primaryHeight: 1330)
+            == Rect(x: 0, y: 45, width: 2048, height: 1285))
+        #expect(Coordinates.flipped(Rect(x: 2048, y: 0, width: 5120, height: 2130), primaryHeight: 1330)
+            == Rect(x: 2048, y: -800, width: 5120, height: 2130))
+    }
+}
+
 @Suite struct MatcherTests {
     @Test func tiers() {
         let stored = [

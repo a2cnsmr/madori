@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// グローバルショートカット（SPEC 5.8）。Carbon の RegisterEventHotKey を使う
 final class HotKeys {
-    enum Action: UInt32 { case store = 1, restore = 2 }
+    enum Action: UInt32 { case store = 1, restore = 2, tile = 3 }
 
     private var refs: [Action: EventHotKeyRef] = [:]
     private var handlers: [Action: () -> Void] = [:]

@@ -20,6 +20,7 @@ final class AppSettings: ObservableObject {
     @Published var excludedBundleIDs: [String] { didSet { d.set(excludedBundleIDs, forKey: "excludedBundleIDs") } }
     @Published var storeHotKey: HotKeySpec? { didSet { saveHotKey(storeHotKey, "storeHotKey") } }
     @Published var restoreHotKey: HotKeySpec? { didSet { saveHotKey(restoreHotKey, "restoreHotKey") } }
+    @Published var tileHotKey: HotKeySpec? { didSet { saveHotKey(tileHotKey, "tileHotKey") } }
 
     /// 自動復元の待ち時間（SPEC 5.7。画面には出さない）
     var settleQuietSeconds: Double { d.object(forKey: "settleQuietSeconds") as? Double ?? 6 }
@@ -38,6 +39,7 @@ final class AppSettings: ObservableObject {
         excludedBundleIDs = d.stringArray(forKey: "excludedBundleIDs") ?? []
         storeHotKey = Self.loadHotKey(d, "storeHotKey")
         restoreHotKey = Self.loadHotKey(d, "restoreHotKey")
+        tileHotKey = Self.loadHotKey(d, "tileHotKey")
     }
 
     func isExcluded(_ bundleID: String) -> Bool { excludedBundleIDs.contains(bundleID) }

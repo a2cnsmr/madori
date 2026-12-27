@@ -34,6 +34,13 @@ final class WindowCatalog {
     /// 直前の capture で対象から外したウィンドウと理由（保存時にログへ出す。保存できない原因を調べるため）
     private(set) var lastDropped: [String] = []
 
+    /// 画面上にあるウィンドウの番号（手前にあるものから）。
+    /// 重なり順になるのは .optionOnScreenOnly のときだけで、capture が使う .optionAll ではならない（実測）
+    static func frontToBack() -> [CGWindowID] {
+        let infos = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        return infos.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
+    }
+
     /// - Parameters:
     ///   - spaces: Space の一覧（nil なら Space を扱わない）
     ///   - displays: 今のモニター

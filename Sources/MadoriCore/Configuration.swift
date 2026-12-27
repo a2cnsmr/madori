@@ -53,6 +53,11 @@ public enum ConfigurationKey {
 }
 
 public enum Coordinates {
+    /// AppKit の座標（左下原点）→ 画面全体の座標（左上原点）
+    public static func flipped(_ r: Rect, primaryHeight: Double) -> Rect {
+        Rect(x: r.x, y: primaryHeight - r.y - r.height, width: r.width, height: r.height)
+    }
+
     /// 画面全体の座標 → モニター内の座標
     public static func local(_ global: Rect, in display: Rect) -> Rect {
         global.offsetBy(dx: -display.x, dy: -display.y)

@@ -102,12 +102,22 @@ From the menu bar icon:
 | すべてのウィンドウを保存 / （アプリ名）のウィンドウを保存 / アクティブなウィンドウを保存 | Save all windows / the windows of the frontmost app / the active window |
 | ウィンドウを復元 | Restore windows to the layout for the current display setup. Windows involving a Space that is not currently shown go into a waiting list and are restored as soon as that Space is shown |
 | 未復元 n件 | The waiting list. Each item offers "今すぐ戻す（Space を切り替えて）" (Restore now by switching Spaces) and "戻すのをやめる" (Stop restoring) |
-| 直前の自動復元を取り消す | Undo the last automatic restore triggered by a display change or wake from sleep |
+| ウィンドウをタイル状に並べる | Tile the visible windows on the display that has the focused window in a grid, frontmost first from the top left. The saved layout is not changed (the next restore returns to it) |
+| 直前の配置変更を取り消す | Undo the last tiling, or the last automatic restore triggered by a display change or wake from sleep |
 | 直近の復元結果 | Per-window results of the last restore, including why a window could not be restored |
 | アップデートを確認… | Check for updates: compare this version with the latest release on GitHub. If a newer version exists, update with the steps in "Updating" above |
 
 Automatic restore (each trigger can be turned on/off in Settings; all are on by default):
 connecting/disconnecting a display or changing its resolution, waking from sleep, and launching an app.
+
+### If Finder (or another app) shows up on every Space
+
+When an app is assigned to "All Desktops" in the Dock, its windows appear on every Space. This is a macOS setting,
+not something Madori does. If you tile such a window, it keeps its tiled position and size on the other Spaces too.
+
+To keep the window on a single Space, right-click the app's Dock icon and set Options > Assign To > None.
+While an app is assigned to All Desktops, Madori does not record a Space for it and saves only the display, position
+and size, so save your layout again after changing the setting.
 
 ### URL scheme
 
@@ -116,6 +126,7 @@ From Shortcuts.app or scripts:
 ```sh
 open "madori://store?scope=all"     # scope=all|app|window (app and window refer to the frontmost app)
 open "madori://restore"
+open "madori://tile"                # tile the windows on the active display
 open "madori://undo"
 open "madori://force-pending"       # restore waiting windows now by switching Spaces
 open "madori://cancel-pending"
@@ -134,7 +145,7 @@ open "madori://cancel-pending"
 |---|---|
 | `Sources/MadoriCore/` | Logic independent of macOS APIs (data format, configuration key, window matching, Space mapping, settle timing) |
 | `Sources/Madori/System/` | macOS integration (Accessibility API, SkyLight private API, displays, Spaces, permissions, Space switching) |
-| `Sources/Madori/Engine/` | Save, restore, waiting list, undo, automatic restore |
+| `Sources/Madori/Engine/` | Save, restore, waiting list, undo, automatic restore, tiling |
 | `Sources/Madori/UI/` | Menu, settings, layout editor |
 | `spike/` | Technical verification app and results |
 

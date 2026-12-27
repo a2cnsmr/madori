@@ -8,6 +8,18 @@ enum DisplayService {
         return CFUUIDCreateString(nil, u) as String
     }
 
+    static func uuid(of screen: NSScreen) -> String? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID).map { uuid(of: $0) }
+    }
+
+    /// メニューバーと Dock を除いた領域（画面全体の座標、左上原点）
+    static func visibleArea(uuid: String) -> Rect? {
+        // AppKit の座標は、先頭の画面の左下が原点
+        guard let primary = NSScreen.screens.first,
+              let screen = NSScreen.screens.first(where: { self.uuid(of: $0) == uuid }) else { return nil }
+        return Coordinates.flipped(Rect(screen.visibleFrame), primaryHeight: primary.frame.height)
+    }
+
     /// 今つながっているモニター（ミラーリングの複製側は除く）
     static func current() -> [DisplaySnapshot] {
         NSScreen.screens.compactMap { s in

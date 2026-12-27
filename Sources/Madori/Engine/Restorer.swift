@@ -118,7 +118,8 @@ final class Restorer: ObservableObject {
     private let catalog: WindowCatalog
     private let settings: AppSettings
     private var undoSnapshot: [CGWindowID: (label: String, target: RestoreTarget)] = [:]
-    private var busy = false
+    /// 今すぐ戻す（Space を切り替えて）の実行中
+    private(set) var busy = false
 
     init(catalog: WindowCatalog, settings: AppSettings) {
         self.catalog = catalog
@@ -271,6 +272,12 @@ final class Restorer: ObservableObject {
                replace: false, toast: false)
     }
 
+    /// 指定したウィンドウを待機リストから外す（タイル配置。SPEC 5.15）
+    func cancelPending(windows: Set<CGWindowID>) {
+        let ids = Set(pending.filter { windows.contains($0.windowNumber) }.map(\.id))
+        if !ids.isEmpty { cancel(ids) }
+    }
+
     /// モニター構成が変わったら待機リストは作り直す（SPEC 5.5）
     func clearPending(reason: String) {
         guard !pending.isEmpty else { return }
@@ -392,10 +399,11 @@ final class Restorer: ObservableObject {
 
     // MARK: 取り消し（SPEC 5.7）
 
-    /// 自動復元の直前に呼ぶ。今の配置を1回分だけ覚える
-    func takeUndoSnapshot(env: Environment) {
+    /// 自動復元・タイル配置の直前に呼ぶ。今の配置を1回分だけ覚える
+    /// - Parameter only: 指定したウィンドウだけ覚える（タイル配置で、並べないウィンドウまで戻さないため）
+    func takeUndoSnapshot(env: Environment, only: Set<CGWindowID>? = nil) {
         var snap: [CGWindowID: (String, RestoreTarget)] = [:]
-        for w in env.windows {
+        for w in env.windows where only?.contains(w.windowNumber) ?? true {
             let space: TargetSpace = w.singleSpaceID.flatMap { env.spaceUUID(of: $0) }.map { .uuid($0) } ?? .any
             snap[w.windowNumber] = (w.label, RestoreTarget(frame: w.frame, displayUUID: w.displayUUID, space: space))
         }

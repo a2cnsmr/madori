@@ -114,7 +114,10 @@ final class MenuController: NSObject, NSMenuDelegate {
         let restore = item("ウィンドウを復元", #selector(restore))
         restore.isEnabled = permitted && layout != nil
         menu.addItem(restore)
-        let undo = item("直前の自動復元を取り消す", #selector(undo))
+        let tile = item("ウィンドウをタイル状に並べる", #selector(tile))
+        tile.isEnabled = permitted && !app.restorer.busy
+        menu.addItem(tile)
+        let undo = item("直前の配置変更を取り消す", #selector(undo))
         undo.isEnabled = permitted && app.restorer.undoAvailable
         menu.addItem(undo)
         let storeAll = item("すべてのウィンドウを保存", #selector(storeAll))
@@ -161,6 +164,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
     @objc private func checkForUpdates() { app.checkForUpdates() }
     @objc private func restore() { app.restoreNow() }
+    @objc private func tile() { app.tile() }
     @objc private func undo() { app.restorer.undo(); refreshIcon() }
     @objc private func storeAll() { app.store(.all) }
     @objc private func storeApp(_ s: NSMenuItem) {
