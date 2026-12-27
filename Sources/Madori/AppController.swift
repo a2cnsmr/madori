@@ -31,6 +31,7 @@ final class AppController {
         auto = AutoRestore(catalog: catalog, store: store, restorer: restorer, settings: settings,
                            isPermitted: { [weak self] in self?.permission == .granted })
         auto.onStateChange = { [weak self] in self?.menu.refreshIcon() }
+        restorer.onBusyChange = { [weak self] in self?.menu.refreshIcon() }
         auto.start()
         applyHotKeys()
 
@@ -41,6 +42,9 @@ final class AppController {
             MainActor.assumeIsolated { self?.recheckPermission() }
         }
     }
+
+    /// アイコンを動かす間（SPEC 5.14）: 今すぐ戻す（Space を切り替えて）の間と、自動復元の前に構成が落ち着くのを待つ間
+    var isRestoring: Bool { restorer.busy || auto?.isAwaitingRestore == true }
 
     func recheckPermission() {
         let p = Permissions.check()

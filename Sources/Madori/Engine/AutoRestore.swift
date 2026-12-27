@@ -74,8 +74,22 @@ final class AutoRestore {
         scheduleSettle()
     }
 
+    /// 構成が落ち着くのを待っていて、今の構成のまま落ち着けば自動復元するか（SPEC 5.14）。
+    /// 復元しないと分かっている待ち（間取りがない、設定がオフ、構成が変わっていない等）では false。
+    /// 待っている間に構成・設定・間取りが変わることがあるので、覚えずに毎回確かめる
+    var isAwaitingRestore: Bool {
+        guard settleTimer != nil, isPermitted() else { return false }
+        let displays = DisplayService.current()
+        return store.layout(forKey: ConfigurationKey.make(displays)) != nil
+            && AutoRestoreDecision.decide(previous: lastStableSignature, current: AutoRestoreDecision.signature(displays),
+                                          woke: settle.wokeSinceReset, autoOnDisplayChange: settings.autoOnDisplayChange,
+                                          autoOnWake: settings.autoOnWake).restore
+    }
+
     private func scheduleSettle() {
         settleTimer?.invalidate()
+        settleTimer = nil
+        defer { onStateChange?() }
         guard let at = settle.readyAt else { return }
         settleTimer = Timer.scheduledTimer(withTimeInterval: max(0.1, at.timeIntervalSinceNow), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.settled() }
@@ -84,6 +98,9 @@ final class AutoRestore {
 
     /// 構成が落ち着いた（最後の変化から一定時間、何も来なくなった）
     private func settled() {
+        settleTimer = nil
+        // どの経路で抜けても、アイコンの動きを止める（待ち直すときは続ける）
+        defer { onStateChange?() }
         guard settle.isReady(at: Date()) else { scheduleSettle(); return }
         let woke = settle.wokeSinceReset
         settle.reset()

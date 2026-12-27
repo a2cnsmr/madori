@@ -282,6 +282,13 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
     }
 }
 
+@Suite struct RestoreAnimationTests {
+    @Test func buildsUpHoldsAndLoops() {
+        let shown = (0..<10).map(RestoreAnimation.visibleTiles(at:))
+        #expect(shown == [0, 1, 2, 3, 4, 5, 5, 5, 5, 0])
+    }
+}
+
 @Suite struct RestoreToastTests {
     typealias T = RestoreToast.Tally
 

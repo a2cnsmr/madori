@@ -119,7 +119,8 @@ final class Restorer: ObservableObject {
     private let settings: AppSettings
     private var undoSnapshot: [CGWindowID: (label: String, target: RestoreTarget)] = [:]
     /// 今すぐ戻す（Space を切り替えて）の実行中
-    private(set) var busy = false
+    private(set) var busy = false { didSet { if busy != oldValue { onBusyChange?() } } }
+    var onBusyChange: (() -> Void)?
 
     init(catalog: WindowCatalog, settings: AppSettings) {
         self.catalog = catalog
