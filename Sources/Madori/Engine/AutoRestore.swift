@@ -19,6 +19,9 @@ final class AutoRestore {
     private var pendingPoll: Timer?
     private let pendingPollInterval: TimeInterval = 3
     private var launchWatches: [pid_t: Timer] = [:]
+    private var lockGate = LockGate()
+    /// ロックが解除されるのを待って、自動復元を保留している
+    private var heldByLock = false
     var onStateChange: (() -> Void)?
 
     init(catalog: WindowCatalog, store: LayoutStore, restorer: Restorer, settings: AppSettings, isPermitted: @escaping () -> Bool) {
@@ -32,11 +35,14 @@ final class AutoRestore {
         pendingPoll = Timer.scheduledTimer(withTimeInterval: pendingPollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 // リストが空なら何もしない（普段の負荷は増えない）
-                guard let self, !self.restorer.pending.isEmpty, self.isPermitted() else { return }
+                guard let self, !self.restorer.pending.isEmpty, self.isPermitted(), self.screenIsUsable() else { return }
                 let before = self.restorer.pending.count
                 self.restorer.reevaluatePending()
                 if self.restorer.pending.count != before { self.onStateChange?() }
             }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: ScreenLock.unlocked, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenUnlocked() }
         }
         let ws = NSWorkspace.shared.notificationCenter
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -59,6 +65,22 @@ final class AutoRestore {
         }
     }
 
+    // MARK: 画面のロック
+
+    /// 復元・待機リストの見直しをしてよいか。ロック中と解除の直後は、表示中のウィンドウが見えないので行わない
+    private func screenIsUsable() -> Bool {
+        let now = Date()
+        lockGate.update(locked: ScreenLock.isLocked, at: now)
+        return lockGate.isOpen(at: now)
+    }
+
+    private func screenUnlocked() {
+        lockGate.noteUnlocked(at: Date())
+        // 保留中の自動復元は、settled() が見直しを続けているので、ここでは何もしなくてよい
+        scheduleReevaluate(after: lockGate.minAfterUnlock + 0.1)
+        onStateChange?()
+    }
+
     // MARK: モニター構成の変化・スリープ復帰
 
     private func screenChanged() {
@@ -78,7 +100,8 @@ final class AutoRestore {
     /// 復元しないと分かっている待ち（間取りがない、設定がオフ、構成が変わっていない等）では false。
     /// 待っている間に構成・設定・間取りが変わることがあるので、覚えずに毎回確かめる
     var isAwaitingRestore: Bool {
-        guard settleTimer != nil, isPermitted() else { return false }
+        // ロック中はメニューバーが見えないので動かさない
+        guard settleTimer != nil, isPermitted(), !ScreenLock.isLocked else { return false }
         let displays = DisplayService.current()
         return store.layout(forKey: ConfigurationKey.make(displays)) != nil
             && AutoRestoreDecision.decide(previous: lastStableSignature, current: AutoRestoreDecision.signature(displays),
@@ -102,6 +125,16 @@ final class AutoRestore {
         // どの経路で抜けても、アイコンの動きを止める（待ち直すときは続ける）
         defer { onStateChange?() }
         guard settle.isReady(at: Date()) else { scheduleSettle(); return }
+        // ロック中なら、解除されるまで保留する。通知を逃しても気づけるよう、1秒ごとに確かめる
+        guard screenIsUsable() else {
+            if !heldByLock { Log.info("画面のロック中（または解除の直後）のため、自動復元を保留") }
+            heldByLock = true
+            settleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settled() }
+            }
+            return
+        }
+        if heldByLock { Log.info("画面のロックが解除されたため、保留していた自動復元を再開"); heldByLock = false }
         let woke = settle.wokeSinceReset
         settle.reset()
         let displays = DisplayService.current()
@@ -132,8 +165,9 @@ final class AutoRestore {
             if woke { settle.noteWake(at: Date()) }
             scheduleSettleAgain(); return
         }
-        restorer.takeUndoSnapshot(env: env)
-        restorer.restore(layout: layout, env: env, trigger: trigger)
+        let results = restorer.restore(layout: layout, env: env, trigger: trigger)
+        // env は復元の前の配置。1枚も照合できなかったときは、前の取り消しの記録を残す
+        if results.contains(where: { $0.outcome != .notFound }) { restorer.takeUndoSnapshot(env: env) }
         afterRestore()
     }
 
@@ -155,7 +189,8 @@ final class AutoRestore {
         reevaluateWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.isPermitted() else { return }
+                // ロック中は見直さない（見えないウィンドウを「閉じられた」と誤って待機から外してしまう）。解除後に見直す
+                guard let self, self.isPermitted(), self.screenIsUsable() else { return }
                 if self.restorer.pending.isEmpty {
                     _ = Environment.capture(catalog: self.catalog)
                 } else {
@@ -179,7 +214,7 @@ final class AutoRestore {
         Log.info("アプリの起動を検知: \(bundle)。ウィンドウの出現を \(Int(settings.appLaunchWatchSeconds)) 秒見張る")
 
         var handled = Set<CGWindowID>()
-        let deadline = Date().addingTimeInterval(settings.appLaunchWatchSeconds)
+        var deadline = Date().addingTimeInterval(settings.appLaunchWatchSeconds)
         launchWatches[pid]?.invalidate()
         launchWatches[pid] = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
@@ -187,6 +222,8 @@ final class AutoRestore {
                 if Date() > deadline || app.isTerminated {
                     t.invalidate(); self.launchWatches[pid] = nil; return
                 }
+                // ロック中の時間は、見張る時間に数えない
+                guard self.screenIsUsable() else { deadline += t.timeInterval; return }
                 let env = Environment.capture(catalog: self.catalog)
                 let fresh = Set(env.windows.filter { $0.pid == pid && !handled.contains($0.windowNumber) }.map(\.windowNumber))
                 guard !fresh.isEmpty, let layout = self.store.layout(forKey: env.key) else { return }
