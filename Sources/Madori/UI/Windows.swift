@@ -63,8 +63,9 @@ struct SettingsView: View {
             Section("ショートカット") {
                 hotKeyRow("すべてのウィンドウを保存", .store, settings.storeHotKey)
                 hotKeyRow("ウィンドウを復元", .restore, settings.restoreHotKey)
+                hotKeyRow("ウィンドウをタイル状に並べる", .tile, settings.tileHotKey)
             }
-            Section("除外するアプリ（保存も復元もしない）") {
+            Section("除外するアプリ（保存も復元もタイル配置もしない）") {
                 ForEach(settings.excludedBundleIDs, id: \.self) { id in
                     HStack {
                         Text(appName(id)).frame(maxWidth: .infinity, alignment: .leading)
@@ -130,6 +131,7 @@ struct SettingsView: View {
         switch a {
         case .store: settings.storeHotKey = s
         case .restore: settings.restoreHotKey = s
+        case .tile: settings.tileHotKey = s
         }
         app.applyHotKeys()
     }
