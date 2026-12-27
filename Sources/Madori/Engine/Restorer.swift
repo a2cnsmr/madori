@@ -163,7 +163,16 @@ final class Restorer: ObservableObject {
             results.append(apply(w, t, env: env, tier: tier))
         }
         record(results, trigger: trigger, layout: layout.displayName)
+        logDropped(env: env, missing: only == nil ? stored.filter { !matchedStored.contains($0.id) } : [])
         return results
+    }
+
+    /// 見つからなかったアプリのウィンドウで、対象から外したものと理由をログに残す（見つからない原因を調べるため）
+    private func logDropped(env: Environment, missing: [StoredWindow]) {
+        let apps = Set(missing.map(\.appName))
+        for d in env.dropped where apps.contains(where: { d.hasPrefix($0 + " wid=") }) {
+            Log.info("  x \(d)")
+        }
     }
 
     private func target(for sw: StoredWindow, in layout: Layout, env: Environment, bundleID: String) -> RestoreTarget? {
@@ -400,7 +409,7 @@ final class Restorer: ObservableObject {
 
     // MARK: 取り消し（SPEC 5.7）
 
-    /// 自動復元・タイル配置の直前に呼ぶ。今の配置を1回分だけ覚える
+    /// 自動復元・タイル配置の前の配置（env）を1回分だけ覚える
     /// - Parameter only: 指定したウィンドウだけ覚える（タイル配置で、並べないウィンドウまで戻さないため）
     func takeUndoSnapshot(env: Environment, only: Set<CGWindowID>? = nil) {
         var snap: [CGWindowID: (String, RestoreTarget)] = [:]

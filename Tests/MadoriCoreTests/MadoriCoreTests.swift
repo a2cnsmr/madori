@@ -239,6 +239,47 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
     }
 }
 
+@Suite struct LockGateTests {
+    let t0 = Date(timeIntervalSince1970: 0)
+    func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+
+    @Test func openWhenNeverLocked() {
+        var g = LockGate(minAfterUnlock: 2)
+        g.update(locked: false, at: t0)
+        #expect(g.isOpen(at: t0))
+    }
+
+    @Test func closedWhileLockedAndJustAfterUnlock() {
+        var g = LockGate(minAfterUnlock: 2)
+        g.update(locked: true, at: t0)
+        #expect(!g.isOpen(at: at(1000)))
+        // 通知が来なくても、状態の変化から解除に気づく
+        g.update(locked: false, at: at(1000))
+        #expect(!g.isOpen(at: at(1001)))
+        g.update(locked: false, at: at(1002))   // 解除されたままなら、待ち時間は延びない
+        #expect(g.isOpen(at: at(1002)))
+    }
+
+    @Test func notificationWithoutSeeingTheLock() {
+        var g = LockGate(minAfterUnlock: 2)
+        g.noteUnlocked(at: t0)
+        g.update(locked: false, at: at(1))
+        #expect(!g.isOpen(at: at(1)))
+        #expect(g.isOpen(at: at(2)))
+    }
+
+    /// 復帰後に解除されたあと、もう一度ロックされた場合（2026-12-27 に実測）
+    @Test func relocking() {
+        var g = LockGate(minAfterUnlock: 2)
+        g.noteUnlocked(at: t0)
+        g.update(locked: true, at: at(7))
+        #expect(!g.isOpen(at: at(10)))
+        g.update(locked: false, at: at(42))
+        #expect(!g.isOpen(at: at(43)))
+        #expect(g.isOpen(at: at(44)))
+    }
+}
+
 @Suite struct AutoRestoreDecisionTests {
     let builtin = display(.builtin, 2048, 1330, x: -2048, uuid: "B")
     let monitorA = display(.external, 3840, 2160, uuid: "A")
