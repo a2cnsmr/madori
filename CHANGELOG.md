@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/a2cnsmr/madori/compare/v0.4.1...v0.5.0) (2026-12-27)
+
+
+### 新機能
+
+* アクティブな画面のウィンドウをタイル状に並べる ([#19](https://github.com/a2cnsmr/madori/issues/19)) ([73311d6](https://github.com/a2cnsmr/madori/commit/73311d6290a19903b73dade926167cd750430dd9))
+* 復元中にメニューバーのアイコンを動かす ([#18](https://github.com/a2cnsmr/madori/issues/18)) ([565efe6](https://github.com/a2cnsmr/madori/commit/565efe6c5eaa5d685e2e811f7205d9de3ead77ad))
+
+
+### 不具合の修正
+
+* 画面のロック中は復元を保留し、解除してから戻す ([#21](https://github.com/a2cnsmr/madori/issues/21)) ([3757e80](https://github.com/a2cnsmr/madori/commit/3757e802cc7106c5d7a91403e25bfdde12634565))
+
 ## [0.4.1](https://github.com/a2cnsmr/madori/compare/v0.4.0...v0.4.1) (2026-12-21)
 
 
