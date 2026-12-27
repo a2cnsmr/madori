@@ -6,6 +6,9 @@ import MadoriCore
 final class MenuController: NSObject, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let app: AppController
+    /// 復元中のアイコンのコマ送り（SPEC 5.14）。動いている間だけある
+    private var animationTimer: Timer?
+    private var animationStep = 0
 
     init(app: AppController) {
         self.app = app
@@ -30,10 +33,35 @@ final class MenuController: NSObject, NSMenuDelegate {
         statusItem.button?.performClick(nil)
     }
 
-    /// 待機中があるときはアイコンで知らせる
+    /// アイコンを今の状態に合わせる。アイコンを変えるのはここと、ここから始めるコマ送りだけ。
+    /// 復元中は動かし、それ以外で待機中があるときは丸印で知らせる
     func refreshIcon() {
+        if app.isRestoring {
+            guard animationTimer == nil else { return }
+            animationStep = 0
+            showAnimationFrame()
+            let t = Timer(timeInterval: RestoreAnimation.frameInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.animationStep += 1
+                    self?.showAnimationFrame()
+                }
+            }
+            // メニューを開いている間も動かす
+            RunLoop.main.add(t, forMode: .common)
+            animationTimer = t
+            return
+        }
+        animationTimer?.invalidate()
+        animationTimer = nil
         let attention = !app.restorer.pending.isEmpty || app.permission != .granted
         statusItem.button?.image = MenuBarIcon.image(attention: attention)
+    }
+
+    private func showAnimationFrame() {
+        // 「視差効果を減らす」がオンなら動かさず、枠だけにする
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let visible = reduceMotion ? 0 : RestoreAnimation.visibleTiles(at: animationStep)
+        statusItem.button?.image = MenuBarIcon.restoringImage(visibleTiles: visible)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
