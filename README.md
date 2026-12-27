@@ -56,6 +56,7 @@ swift test                      # MadoriCore の単体テスト
   `SIGN_IDENTITY="証明書名" ./build_app.sh`。証明書を変えると署名の要件も変わるので、
   アクセシビリティの許可を付け直す必要がある
 - `./build_app.sh debug` で debug ビルド
+- `./build_app.sh dev` で、動作確認用の別アプリ `build/Madori_dev.app`（[CONTRIBUTING.md](CONTRIBUTING.md)）
 - 配布版とは証明書が違う。配布版と手元のビルドを切り替えるときは、アクセシビリティの許可を付け直す
   （メニューの「許可の記録をリセットして付け直す…」）
 
