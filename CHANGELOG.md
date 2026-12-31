@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/a2cnsmr/madori/compare/v0.6.0...v0.7.0) (2026-12-31)
+
+
+### 新機能
+
+* ウィンドウ配置をほかのアプリから使えるライブラリに分ける ([#25](https://github.com/a2cnsmr/madori/issues/25)) ([4cb59e7](https://github.com/a2cnsmr/madori/commit/4cb59e7bbbed4b217914fd75efd190728fccf9b8))
+
+
+### 不具合の修正
+
+* 通常の復元ではマウスを占有しない ([#27](https://github.com/a2cnsmr/madori/issues/27)) ([3787090](https://github.com/a2cnsmr/madori/commit/3787090f479a352a399d2f5f2ef6dce7b24e7097))
+
 ## [0.6.0](https://github.com/a2cnsmr/madori/compare/v0.5.0...v0.6.0) (2026-12-31)
 
 
