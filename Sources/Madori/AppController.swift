@@ -164,7 +164,7 @@ final class AppController {
 
     func force(_ ids: Set<UUID>) {
         Task {
-            await restorer.forceRestore(ids)
+            await restorer.forceRestore(ids, allowDrag: true)
             menu.refreshIcon()
         }
     }

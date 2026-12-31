@@ -102,7 +102,7 @@ From the menu bar icon:
 |---|---|
 | すべてのウィンドウを保存 / （アプリ名）のウィンドウを保存 / アクティブなウィンドウを保存 | Save all windows / the windows of the frontmost app / the active window |
 | ウィンドウを復元 | Restore windows to the layout for the current display setup. Windows involving a Space that is not currently shown go into a waiting list and are restored as soon as that Space is shown |
-| 未復元 n件 | The waiting list. Each item offers "今すぐ戻す（Space を切り替えて）" (Restore now by switching Spaces) and "戻すのをやめる" (Stop restoring) |
+| 未復元 n件 | The waiting list. Each item offers "今すぐ戻す（Space を切り替えて）" (Restore now by switching Spaces) and "戻すのをやめる" (Stop restoring). With a single display, "Restore now" drags each window to its Space with the mouse; this takes a few seconds per window, so leave the mouse and keyboard alone until it finishes |
 | ウィンドウをタイル状に並べる | Tile the visible windows on the display that has the focused window in a grid, frontmost first from the top left. The saved layout is not changed (the next restore returns to it) |
 | 直前の配置変更を取り消す | Undo the last tiling, or the last automatic restore triggered by a display change or wake from sleep |
 | 直近の復元結果 | Per-window results of the last restore, including why a window could not be restored |
