@@ -398,3 +398,60 @@ private func sw(_ bundle: String, _ title: String?, order: Int, wid: UInt32? = n
         #expect(LatestRelease.parse(Data("{}".utf8)) == nil)
     }
 }
+
+@Suite struct FrameWatchTests {
+    private let home = Rect(x: 0, y: 50, width: 800, height: 700)
+    private let t0 = Date(timeIntervalSince1970: 0)
+
+    /// 実測した流れ方。1秒ほどで元の座標に戻る
+    @Test func slidingIsNotAMove() {
+        var w = FrameWatch(expected: home)
+        #expect(w.observe(home.offsetBy(dx: -130, dy: 0), at: t0) == .unsettled)
+        #expect(w.observe(home.offsetBy(dx: -5, dy: 0), at: t0 + 0.4) == .unsettled)
+        #expect(w.observe(home, at: t0 + 1.5) == .inPlace)
+    }
+
+    @Test func realMoveIsConfirmedAfterStaying() {
+        var w = FrameWatch(expected: home)
+        let moved = home.offsetBy(dx: 100, dy: 40)
+        #expect(w.observe(moved, at: t0) == .unsettled)
+        #expect(w.observe(moved, at: t0 + 0.5) == .unsettled)
+        #expect(w.observe(moved, at: t0 + 1.1) == .moved)
+    }
+
+    /// 切り替えのたびに同じタイミングで見ると、同じずれに見える
+    @Test func sameOffsetOnRepeatedSwitchesIsNotAMove() {
+        var w = FrameWatch(expected: home)
+        let slid = home.offsetBy(dx: -130, dy: 0)
+        #expect(w.observe(slid, at: t0) == .unsettled)
+        w.noteSpaceChange(expectedIsProvisional: false)
+        #expect(w.observe(slid, at: t0 + 2) == .unsettled)
+    }
+
+    @Test func provisionalFrameIsRelearned() {
+        var w = FrameWatch(expected: home.offsetBy(dx: -130, dy: 0), provisional: true)
+        #expect(w.observe(home, at: t0) == .unsettled)
+        #expect(w.observe(home, at: t0 + 1.1) == .inPlace)
+        #expect(w.expected == home)
+        #expect(!w.provisional)
+    }
+}
+
+@Suite struct GrabPointsTests {
+    private let screen = Rect(x: 0, y: 0, width: 2294, height: 1490)
+
+    @Test func staysInTitleBarAndAvoidsWindowButtons() {
+        let w = Rect(x: 765, y: 50, width: 764, height: 720)
+        let ps = GrabPoints.candidates(window: w, display: screen)
+        #expect(!ps.isEmpty)
+        #expect(ps.allSatisfy { $0.y > 50 && $0.y <= 62 && $0.x >= 765 + 84 && $0.x < 765 + 764 })
+    }
+
+    @Test func ignoresPointsOutsideTheDisplay() {
+        let w = Rect(x: 2000, y: 100, width: 800, height: 600)
+        let ps = GrabPoints.candidates(window: w, display: screen)
+        #expect(!ps.isEmpty)
+        #expect(ps.allSatisfy { $0.x <= 2274 })
+        #expect(GrabPoints.candidates(window: Rect(x: 5000, y: 0, width: 500, height: 500), display: screen).isEmpty)
+    }
+}

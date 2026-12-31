@@ -37,7 +37,8 @@ final class AutoRestore {
                 // リストが空なら何もしない（普段の負荷は増えない）
                 guard let self, !self.restorer.pending.isEmpty, self.isPermitted(), self.screenIsUsable() else { return }
                 let before = self.restorer.pending.count
-                self.restorer.reevaluatePending()
+                let recheck = self.restorer.reevaluatePending()
+                if recheck { self.scheduleReevaluate(after: FrameWatch.confirm + 0.1) }
                 if self.restorer.pending.count != before { self.onStateChange?() }
             }
         }
@@ -179,6 +180,7 @@ final class AutoRestore {
     // MARK: Space の切り替え
 
     private func spaceChanged() {
+        restorer.noteSpaceChange()
         // 切り替えのアニメーションが終わるのを少し待ってから
         scheduleReevaluate(after: 0.4)
     }
@@ -194,7 +196,8 @@ final class AutoRestore {
                 if self.restorer.pending.isEmpty {
                     _ = Environment.capture(catalog: self.catalog)
                 } else {
-                    self.restorer.reevaluatePending()
+                    // 位置が落ち着いていなければ、少し後にもう一度見る
+                    if self.restorer.reevaluatePending() { self.scheduleReevaluate(after: FrameWatch.confirm + 0.1) }
                 }
                 self.onStateChange?()
             }
@@ -240,7 +243,7 @@ final class AutoRestore {
         // 自動切り替えがオンなら、待機中のものを Space を切り替えて戻す（SPEC 5.5）
         if settings.autoSwitchSpaces, !restorer.pending.isEmpty {
             let ids = Set(restorer.pending.map(\.id))
-            Task { await restorer.forceRestore(ids); onStateChange?() }
+            Task { await restorer.forceRestore(ids, allowDrag: false); onStateChange?() }
         }
     }
 }

@@ -41,6 +41,7 @@ enum RestoreOutcome: Equatable {
     case cancelled
     case switchFailed
     case noOtherDisplay
+    case dragFailed(WindowDragger.Failure)
     case parkFailed
     case rollbackFailed
     case noPermission
@@ -57,7 +58,8 @@ enum RestoreOutcome: Equatable {
         case .userMoved: "手で動かされたので戻すのをやめた"
         case .cancelled: "戻すのをやめた"
         case .switchFailed: "Space を切り替えられなかった（待機リストに戻した）"
-        case .noOtherDisplay: "同じモニターの別の Space へは、ほかのモニターがないと移せない（待機リストに戻した）"
+        case .noOtherDisplay: "モニターが1台のときは、同じモニターの別の Space へ自動では移さない（「今すぐ戻す」で移せる。待機リストに戻した）"
+        case .dragFailed(let f): "別の Space へ運べなかった: \(f.text)（待機リストに戻した）"
         case .parkFailed: "ほかのモニターへ一時的に移せなかった（待機リストに戻した）"
         case .rollbackFailed: "一時的にほかのモニターへ移したウィンドウを、元の場所へ戻せなかった"
         case .noPermission: "権限がない"
@@ -82,7 +84,8 @@ struct PendingEntry: Identifiable {
     let windowNumber: CGWindowID
     let label: String
     let target: RestoreTarget
-    var enqueuedFrame: Rect
+    var watch: FrameWatch
+    var enqueuedAt = Date()
     var reason: PendingReason
     let tier: MatchTier?
 }
@@ -119,6 +122,9 @@ final class Restorer: ObservableObject {
     private let settings: AppSettings
     private var undoSnapshot: [CGWindowID: (label: String, target: RestoreTarget)] = [:]
     /// 今すぐ戻す（Space を切り替えて）の実行中
+    private var lastSpaceChange = Date.distantPast
+    /// Space の切り替え後、ウィンドウの座標が落ち着くまでの時間（実測で約1秒）
+    private static let slideDuration: TimeInterval = 1.5
     private(set) var busy = false { didSet { if busy != oldValue { onBusyChange?() } } }
     var onBusyChange: (() -> Void)?
 
@@ -199,7 +205,7 @@ final class Restorer: ObservableObject {
         let outcome = attempt(w, t, env: env)
         if case .pending(let reason) = outcome {
             pending.append(PendingEntry(windowNumber: w.windowNumber, label: w.label, target: t,
-                                        enqueuedFrame: w.frame, reason: reason, tier: tier))
+                                        watch: FrameWatch(expected: w.frame, provisional: isSliding), reason: reason, tier: tier))
         }
         return ResultEntry(label: w.label, outcome: outcome, tier: tier)
     }
@@ -249,9 +255,23 @@ final class Restorer: ObservableObject {
 
     // MARK: 待機リスト
 
+    private var isSliding: Bool { Date().timeIntervalSince(lastSpaceChange) < Self.slideDuration }
+
+    /// Space が切り替わった。直前に覚えた位置は、切り替え中に読んだ値かもしれない
+    func noteSpaceChange() {
+        let now = Date()
+        lastSpaceChange = now
+        for i in pending.indices {
+            pending[i].watch.noteSpaceChange(expectedIsProvisional: now.timeIntervalSince(pending[i].enqueuedAt) < Self.slideDuration)
+        }
+    }
+
     /// Space の切り替え等のたびに呼ぶ。両方の Space が表示されていれば戻す
-    func reevaluatePending() {
-        guard !pending.isEmpty, !busy else { return }
+    /// - Returns: 位置が落ち着いておらず、少し後にもう一度見直す必要があるか
+    @discardableResult
+    func reevaluatePending() -> Bool {
+        guard !pending.isEmpty, !busy else { return false }
+        var needsRecheck = false
         let env = Environment.capture(catalog: catalog)
         var results: [ResultEntry] = []
         var keep: [PendingEntry] = []
@@ -259,8 +279,15 @@ final class Restorer: ObservableObject {
             guard let w = env.window(p.windowNumber) else {
                 results.append(ResultEntry(label: p.label, outcome: .closed, tier: p.tier)); continue
             }
-            if !w.frame.isClose(to: p.enqueuedFrame) {
+            let expected = p.watch.expected
+            switch p.watch.observe(w.frame, at: Date()) {
+            case .inPlace: break
+            case .unsettled:
+                needsRecheck = true
+                keep.append(p); continue
+            case .moved:
                 // 待っている間に開発者が動かした → ユーザーの意思を優先する
+                Log.info("手で動かされたと判定: \(p.label) \(expected) → \(w.frame)")
                 results.append(ResultEntry(label: p.label, outcome: .userMoved, tier: p.tier)); continue
             }
             let o = attempt(w, p.target, env: env)
@@ -272,6 +299,7 @@ final class Restorer: ObservableObject {
         }
         pending = keep
         if !results.isEmpty { record(results, trigger: .pending, layout: nil, replace: false) }
+        return needsRecheck
     }
 
     func cancel(_ ids: Set<UUID>) {
@@ -297,7 +325,9 @@ final class Restorer: ObservableObject {
 
     // MARK: Space を切り替えて今すぐ戻す（SPEC 5.5 の自動切り替え）
 
-    func forceRestore(_ ids: Set<UUID>) async {
+    /// - Parameter allowDrag: モニターが1台のとき、ウィンドウをつかんで別の Space へ運んでよいか。
+    ///   マウスを占有するので、利用者が「今すぐ戻す」を選んだときだけ true にする
+    func forceRestore(_ ids: Set<UUID>, allowDrag: Bool) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
@@ -335,6 +365,7 @@ final class Restorer: ObservableObject {
                 guard let sid = w.singleSpaceID, let loc = env.locateSpace(id: sid), await show(sid, on: loc.display) else {
                     fail(e, .switchFailed); continue
                 }
+                _ = await WindowDragger.settledFrame(of: e.windowNumber)   // 切り替え中の座標を使わない
                 env = Environment.capture(catalog: catalog)
                 guard let w2 = env.window(e.windowNumber), w2.isOnVisibleSpace else {
                     fail(e, .switchFailed); continue
@@ -344,7 +375,12 @@ final class Restorer: ObservableObject {
             // 2. 戻し先の Space を表示する
             if case .uuid(let uuid) = e.target.space, let loc = env.locateSpace(uuid: uuid), loc.display == e.target.displayUUID,
                !w.spaceIDs.contains(loc.id), env.currentSpaceID(onDisplay: loc.display) != loc.id {
-                if w.displayUUID == loc.display {
+                if w.displayUUID == loc.display, env.displays.count == 1 {
+                    // 逃がす先がないので、つかんだまま Space を切り替えて運ぶ
+                    guard allowDrag, let d = env.display(uuid: loc.display) else { fail(e, .noOtherDisplay); continue }
+                    if original[loc.display] == nil { original[loc.display] = env.currentSpaceID(onDisplay: loc.display) }
+                    if let failure = await WindowDragger.move(w, to: loc.id, on: d) { fail(e, .dragFailed(failure)); continue }
+                } else if w.displayUUID == loc.display {
                     // 同じモニターの別 Space へは直接移せない。いったんほかのモニターへ逃がす
                     guard let other = env.displays.first(where: { $0.uuid != loc.display }), let ax = w.ax else {
                         fail(e, .noOtherDisplay); continue
@@ -400,7 +436,9 @@ final class Restorer: ObservableObject {
             let env = Environment.capture(catalog: catalog)
             for var e in requeue {
                 guard let w = env.window(e.windowNumber) else { continue }
-                e.enqueuedFrame = w.frame
+                // 元の Space へ切り替えた直後は座標が流れているので、落ち着いてから覚え直す
+                e.watch = FrameWatch(expected: w.frame, provisional: !original.isEmpty)
+                e.enqueuedAt = Date()
                 pending.append(e)
             }
         }
@@ -475,7 +513,7 @@ final class Restorer: ObservableObject {
             case .restored(let already, _): if already { t.inPlace += 1 } else { t.moved += 1 }
             case .pending: t.queued += 1
             case .notFound: t.notFound += 1
-            case .rejected, .spaceMismatch, .switchFailed, .noOtherDisplay, .parkFailed, .noPermission: t.failedMatched += 1
+            case .rejected, .spaceMismatch, .switchFailed, .noOtherDisplay, .dragFailed, .parkFailed, .noPermission: t.failedMatched += 1
             // 閉じられた・手で動かされた・やめた、は失敗に数えない。
             // 逃がしたウィンドウを戻せなかった（rollbackFailed）は、同じウィンドウの失敗が別に記録されているので数えない
             case .closed, .userMoved, .cancelled, .rollbackFailed: break

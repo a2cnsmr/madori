@@ -34,6 +34,9 @@ enum SpaceSwitcher {
         return false
     }
 
+    /// Ctrl+←/→ を1回押す（カーソルは動かさない）
+    static func pressArrow(right toRight: Bool) { post(toRight ? right : left) }
+
     private static func post(_ code: CGKeyCode) {
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
