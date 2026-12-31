@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/a2cnsmr/madori/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### 新機能
+
+* モニター1台でも別の Space へウィンドウを戻せるようにする ([#23](https://github.com/a2cnsmr/madori/issues/23)) ([ef3f870](https://github.com/a2cnsmr/madori/commit/ef3f870ca4b3057624f7e63e014ff83a3043c505))
+
 ## [0.5.0](https://github.com/a2cnsmr/madori/compare/v0.4.1...v0.5.0) (2026-12-27)
 
 
