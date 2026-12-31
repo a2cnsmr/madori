@@ -48,7 +48,7 @@ public final class LayoutEngine {
         }
     }
 
-    /// 見張るのをやめ、待機リストを空にする。「今すぐ戻す」の途中なら、それが終わるまでは続ける
+    /// 見張るのをやめ、待機リストを空にする。戻している途中なら、残りをやめて、切り替えた Space を元に戻す
     public func stop() {
         guard isRunning else { return }
         isRunning = false
@@ -126,8 +126,6 @@ public final class LayoutEngine {
         let ids = ids ?? Set(restorer.pending.map(\.id))
         Task {
             await restorer.forceRestore(ids, allowDrag: true)
-            // 途中で止められていたら、戻せなかったものを待機させない
-            if !isRunning { restorer.clearPending(reason: "停止") }
             onChange?()
         }
     }
