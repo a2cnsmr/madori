@@ -92,12 +92,16 @@ public final class LayoutEngine {
         }
     }
 
+    /// 間取りどおりに戻す。マウスでつかんで運ぶことはしない（SPEC 5.5）。それが要るものは待機リストに残る
     public func restore() {
         guard permission == .granted else { notify("権限がないため復元できません"); return }
-        let env = Environment.capture(catalog: catalog)
+        restore(env: Environment.capture(catalog: catalog))
+    }
+
+    func restore(env: Environment) {
         guard let layout = store.layout(forKey: env.key) else { notify("この構成の間取りはまだありません"); return }
         restorer.restore(layout: layout, env: env, trigger: .manual)
-        if settings.autoSwitchSpaces, !restorer.pending.isEmpty { forcePending() }
+        if settings.autoSwitchSpaces, !restorer.pending.isEmpty { force(Set(restorer.pending.map(\.id)), allowDrag: false) }
         onChange?()
     }
 
@@ -120,12 +124,15 @@ public final class LayoutEngine {
         onChange?()
     }
 
-    /// 待機中のものを、Space を切り替えて今すぐ戻す。マウスを占有することがある
+    /// 待機中のものを、Space を切り替えて今すぐ戻す。モニターが1台の時は、1枚ごとに数秒マウスを占有する
     /// - Parameter ids: nil ならすべて
     public func forcePending(_ ids: Set<UUID>? = nil) {
-        let ids = ids ?? Set(restorer.pending.map(\.id))
+        force(ids ?? Set(restorer.pending.map(\.id)), allowDrag: true)
+    }
+
+    private func force(_ ids: Set<UUID>, allowDrag: Bool) {
         Task {
-            await restorer.forceRestore(ids, allowDrag: true)
+            await restorer.forceRestore(ids, allowDrag: allowDrag)
             onChange?()
         }
     }
