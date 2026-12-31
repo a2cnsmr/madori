@@ -2,18 +2,17 @@ import Foundation
 import Combine
 import MadoriCore
 
-/// ~/Library/Application Support/Madori/layouts.json の読み書き（SPEC 8章）
-final class LayoutStore: ObservableObject {
-    @Published private(set) var file = LayoutFile()
+/// 間取りのファイル（layouts.json）の読み書き（SPEC 8章）。保存先は使う側のアプリが決める
+public final class LayoutStore: ObservableObject {
+    @Published public private(set) var file = LayoutFile()
 
-    let url: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Madori", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("layouts.json")
-    }()
+    let url: URL
 
-    init() { load() }
+    public init(url: URL) {
+        self.url = url
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        load()
+    }
 
     func load() {
         guard let data = try? Data(contentsOf: url) else { return }
@@ -35,22 +34,22 @@ final class LayoutStore: ObservableObject {
         }
     }
 
-    var layouts: [Layout] { file.layouts }
+    public var layouts: [Layout] { file.layouts }
 
-    func layout(forKey key: String) -> Layout? { file.layout(forKey: key) }
+    public func layout(forKey key: String) -> Layout? { file.layout(forKey: key) }
 
     func upsert(_ layout: Layout) { file.upsert(layout); save() }
 
-    func delete(layoutID: UUID) {
+    public func delete(layoutID: UUID) {
         file.layouts.removeAll { $0.id == layoutID }; save()
     }
 
-    func delete(windowID: UUID, in layoutID: UUID) {
+    public func delete(windowID: UUID, in layoutID: UUID) {
         guard let i = file.layouts.firstIndex(where: { $0.id == layoutID }) else { return }
         file.layouts[i].windows.removeAll { $0.id == windowID }; save()
     }
 
-    func rename(layoutID: UUID, to name: String) {
+    public func rename(layoutID: UUID, to name: String) {
         guard let i = file.layouts.firstIndex(where: { $0.id == layoutID }) else { return }
         let t = name.trimmingCharacters(in: .whitespaces)
         file.layouts[i].name = t.isEmpty ? nil : t; save()

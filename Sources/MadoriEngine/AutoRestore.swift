@@ -7,7 +7,7 @@ final class AutoRestore {
     private let catalog: WindowCatalog
     private let store: LayoutStore
     private let restorer: Restorer
-    private let settings: AppSettings
+    private let settings: LayoutSettings
     private let isPermitted: () -> Bool
 
     private var settle: SettleTimer
@@ -22,9 +22,10 @@ final class AutoRestore {
     private var lockGate = LockGate()
     /// ロックが解除されるのを待って、自動復元を保留している
     private var heldByLock = false
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     var onStateChange: (() -> Void)?
 
-    init(catalog: WindowCatalog, store: LayoutStore, restorer: Restorer, settings: AppSettings, isPermitted: @escaping () -> Bool) {
+    init(catalog: WindowCatalog, store: LayoutStore, restorer: Restorer, settings: LayoutSettings, isPermitted: @escaping () -> Bool) {
         self.catalog = catalog; self.store = store; self.restorer = restorer; self.settings = settings
         self.isPermitted = isPermitted
         self.settle = SettleTimer(quiet: settings.settleQuietSeconds, minAfterWake: settings.settleAfterWakeSeconds)
@@ -32,6 +33,11 @@ final class AutoRestore {
     }
 
     func start() {
+        stop()
+        // 止めていた間の構成の変化は、自動復元のきっかけにしない
+        lastStableSignature = AutoRestoreDecision.signature(DisplayService.current())
+        settle.reset()
+        lockGate = LockGate()
         pendingPoll = Timer.scheduledTimer(withTimeInterval: pendingPollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 // リストが空なら何もしない（普段の負荷は増えない）
@@ -42,28 +48,44 @@ final class AutoRestore {
                 if self.restorer.pending.count != before { self.onStateChange?() }
             }
         }
-        DistributedNotificationCenter.default().addObserver(forName: ScreenLock.unlocked, object: nil, queue: .main) { [weak self] _ in
+        observe(DistributedNotificationCenter.default(), ScreenLock.unlocked) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenUnlocked() }
         }
         let ws = NSWorkspace.shared.notificationCenter
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+        observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
             MainActor.assumeIsolated { self?.screenChanged() }
         }
-        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+        observe(ws, NSWorkspace.didWakeNotification) { [weak self] _ in
             MainActor.assumeIsolated { self?.woke() }
         }
-        ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+        observe(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in
             MainActor.assumeIsolated { self?.spaceChanged() }
         }
-        ws.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
+        observe(ws, NSWorkspace.didLaunchApplicationNotification) { [weak self] n in
             let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated { if let app { self?.appLaunched(app) } }
         }
-        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+        observe(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] _ in
             // ウィンドウのタイトルを覚えておく（表示中でない Space に移ると取れなくなる）。
             // あわせて待機リストを見直す（ウィンドウを手で動かすと、たいていそのアプリが前面に来る）
             MainActor.assumeIsolated { self?.scheduleReevaluate(after: 0.3) }
         }
+    }
+
+    /// 見張るのをやめ、待っている復元も取りやめる
+    func stop() {
+        observers.forEach { $0.center.removeObserver($0.token) }
+        observers = []
+        pendingPoll?.invalidate(); pendingPoll = nil
+        settleTimer?.invalidate(); settleTimer = nil
+        reevaluateWork?.cancel(); reevaluateWork = nil
+        launchWatches.values.forEach { $0.invalidate() }
+        launchWatches = [:]
+        heldByLock = false
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @Sendable (Notification) -> Void) {
+        observers.append((center, center.addObserver(forName: name, object: nil, queue: .main, using: handler)))
     }
 
     // MARK: 画面のロック

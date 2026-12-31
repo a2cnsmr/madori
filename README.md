@@ -144,8 +144,7 @@ open "madori://cancel-pending"
 | パス | 内容 |
 |---|---|
 | `Sources/MadoriCore/` | macOS に依存しないロジック（データ形式、構成キー、照合、Space の対応付け、待ち時間） |
-| `Sources/Madori/System/` | macOS とのやり取り（AX、SkyLight＝非公開API、モニター、Space、権限、Space の切り替え） |
-| `Sources/Madori/Engine/` | 保存・復元・待機リスト・取り消し・自動復元・タイル配置 |
+| `Sources/MadoriEngine/` | 保存・復元・待機リスト・取り消し・自動復元・タイル配置と、そのための macOS とのやり取り（AX、SkyLight＝非公開API、モニター、Space、権限）。別のアプリからも使えるライブラリ |
 | `Sources/Madori/UI/` | メニュー、設定、間取りの編集 |
 | `spike/` | 技術検証用アプリと結果 |
 

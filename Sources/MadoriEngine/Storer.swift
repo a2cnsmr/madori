@@ -1,7 +1,7 @@
 import AppKit
 import MadoriCore
 
-enum StoreScope {
+public enum StoreScope {
     case all
     case app(pid: pid_t)
     case window(pid: pid_t)
@@ -10,7 +10,7 @@ enum StoreScope {
 /// 保存（SPEC 5.2）。手動のみ
 struct Storer {
     let store: LayoutStore
-    let settings: AppSettings
+    let settings: LayoutSettings
 
     /// - Returns: 保存したウィンドウ数（nil = 保存できなかった）
     func run(_ scope: StoreScope, env: Environment) -> Int? {
@@ -73,7 +73,7 @@ struct Storer {
         store.upsert(layout)
         Log.info("保存: \(layout.displayName) に \(newWindows.count) 枚（\(scopeLabel(scope))）")
         for w in newWindows {
-            Log.info("  - \(w.bundleID) 「\(w.title ?? "")」 display=\(w.display) space=\(w.space.map { "\($0.index)/\($0.uuid.prefix(8))" } ?? "-") frame=\(w.frame)")
+            Log.info("  - \(w.bundleID) 「\(Log.includesTitles ? w.title ?? "" : "…")」 display=\(w.display) space=\(w.space.map { "\($0.index)/\($0.uuid.prefix(8))" } ?? "-") frame=\(w.frame)")
         }
         logDropped(env)
         return newWindows.count

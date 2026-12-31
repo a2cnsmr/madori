@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import ServiceManagement
+import MadoriEngine
 
 struct HotKeySpec: Codable, Equatable {
     var keyCode: UInt32
@@ -10,7 +11,7 @@ struct HotKeySpec: Codable, Equatable {
 }
 
 /// 設定（SPEC 5.10）。UserDefaults に保存する
-final class AppSettings: ObservableObject {
+final class AppSettings: ObservableObject, LayoutSettings {
     private let d = UserDefaults.standard
 
     @Published var autoOnDisplayChange: Bool { didSet { d.set(autoOnDisplayChange, forKey: "autoOnDisplayChange") } }
