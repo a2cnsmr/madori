@@ -1,5 +1,6 @@
 import AppKit
 import MadoriCore
+import MadoriEngine
 
 /// メニューバーのメニュー（SPEC 7章）
 @MainActor
@@ -36,7 +37,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     /// アイコンを今の状態に合わせる。アイコンを変えるのはここと、ここから始めるコマ送りだけ。
     /// 復元中は動かし、それ以外で待機中があるときは丸印で知らせる
     func refreshIcon() {
-        if app.isRestoring {
+        if app.engine.isRestoring {
             guard animationTimer == nil else { return }
             animationStep = 0
             showAnimationFrame()
@@ -53,7 +54,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         }
         animationTimer?.invalidate()
         animationTimer = nil
-        let attention = !app.restorer.pending.isEmpty || app.permission != .granted
+        let attention = !app.engine.restorer.pending.isEmpty || app.engine.permission != .granted
         statusItem.button?.image = MenuBarIcon.image(attention: attention)
     }
 
@@ -65,13 +66,13 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        app.recheckPermission()
+        app.engine.recheckPermission()
         menu.removeAllItems()
         // メニューバーを開いても Madori は前面に出ない（LSUIElement）ので、前面のアプリは作業中のアプリのまま
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == getpid() ? nil : $0 }
-        let key = Environment.currentKey()
-        let layout = app.store.layout(forKey: key)
-        let permitted = app.permission == .granted
+        let key = app.engine.configurationKey
+        let layout = app.engine.store.layout(forKey: key)
+        let permitted = app.engine.permission == .granted
 
         menu.addItem(item("Madori について", #selector(about)))
         let update = item("アップデートを確認…", #selector(checkForUpdates))
@@ -80,7 +81,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         // 状態（「何もしなかった理由」を必ず出す、SPEC 3.0）
-        if let msg = app.permission.message {
+        if let msg = app.engine.permission.message {
             menu.addItem(info("⚠️ " + msg))
             menu.addItem(item("システム設定を開く…", #selector(openPermissionSettings)))
             menu.addItem(item("許可の記録をリセットして付け直す…", #selector(resetPermission)))
@@ -95,13 +96,13 @@ final class MenuController: NSObject, NSMenuDelegate {
             }
         }
         if let msg = SpaceService.status.message { menu.addItem(info("⚠️ " + msg)) }
-        if let n = app.lastNotice {
+        if let n = app.engine.lastNotice {
             menu.addItem(info("直近の操作（\(n.time.formatted(date: .omitted, time: .shortened))）: \(n.text)"))
         }
-        if let s = app.restorer.lastSummary { menu.addItem(info("直近の復元: " + s)) }
+        if let s = app.engine.restorer.lastSummary { menu.addItem(info("直近の復元: " + s)) }
 
         // 待機中（SPEC 5.5）
-        let pending = app.restorer.pending
+        let pending = app.engine.restorer.pending
         if !pending.isEmpty {
             let p = NSMenuItem(title: "未復元 \(pending.count)件（Space の切り替え待ち）", action: nil, keyEquivalent: "")
             let sub = NSMenu()
@@ -124,11 +125,11 @@ final class MenuController: NSObject, NSMenuDelegate {
         }
 
         // 直近の復元結果（SPEC 5.3: 理由まで見られる）
-        if !app.restorer.lastResults.isEmpty {
+        if !app.engine.restorer.lastResults.isEmpty {
             let r = NSMenuItem(title: "直近の復元結果", action: nil, keyEquivalent: "")
             let sub = NSMenu()
             sub.autoenablesItems = false
-            for e in app.restorer.lastResults.prefix(60) {
+            for e in app.engine.restorer.lastResults.prefix(60) {
                 let mark = e.outcome.isSuccess ? "✓" : (e.outcome == .pending(.windowSpaceHidden) || e.outcome == .pending(.targetSpaceHidden) ? "…" : "✗")
                 sub.addItem(info("\(mark) \(e.label) — \(e.outcome.text)"))
             }
@@ -143,10 +144,10 @@ final class MenuController: NSObject, NSMenuDelegate {
         restore.isEnabled = permitted && layout != nil
         menu.addItem(restore)
         let tile = item("ウィンドウをタイル状に並べる", #selector(tile))
-        tile.isEnabled = permitted && !app.restorer.busy
+        tile.isEnabled = permitted && !app.engine.restorer.busy
         menu.addItem(tile)
         let undo = item("直前の配置変更を取り消す", #selector(undo))
-        undo.isEnabled = permitted && app.restorer.undoAvailable
+        undo.isEnabled = permitted && app.engine.restorer.undoAvailable
         menu.addItem(undo)
         let storeAll = item("すべてのウィンドウを保存", #selector(storeAll))
         storeAll.isEnabled = permitted
@@ -191,23 +192,23 @@ final class MenuController: NSObject, NSMenuDelegate {
         NSApp.orderFrontStandardAboutPanel(nil)
     }
     @objc private func checkForUpdates() { app.checkForUpdates() }
-    @objc private func restore() { app.restoreNow() }
-    @objc private func tile() { app.tile() }
-    @objc private func undo() { app.restorer.undo(); refreshIcon() }
-    @objc private func storeAll() { app.store(.all) }
+    @objc private func restore() { app.engine.restore() }
+    @objc private func tile() { app.engine.tile() }
+    @objc private func undo() { app.engine.undo() }
+    @objc private func storeAll() { app.engine.save(.all) }
     @objc private func storeApp(_ s: NSMenuItem) {
         guard let a = s.representedObject as? NSRunningApplication else { return }
-        app.store(.app(pid: a.processIdentifier))
+        app.engine.save(.app(pid: a.processIdentifier))
     }
     @objc private func storeWindow(_ s: NSMenuItem) {
         guard let a = s.representedObject as? NSRunningApplication else { return }
-        app.store(.window(pid: a.processIdentifier))
+        app.engine.save(.window(pid: a.processIdentifier))
     }
-    @objc private func forceAll() { app.force(Set(app.restorer.pending.map(\.id))) }
-    @objc private func cancelAll() { app.restorer.cancel(Set(app.restorer.pending.map(\.id))); refreshIcon() }
-    @objc private func forceOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.force([id]) } }
-    @objc private func cancelOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.restorer.cancel([id]); refreshIcon() } }
-    @objc private func showLog() { NSWorkspace.shared.open(Log.url) }
+    @objc private func forceAll() { app.engine.forcePending() }
+    @objc private func cancelAll() { app.engine.cancelPending() }
+    @objc private func forceOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.engine.forcePending([id]) } }
+    @objc private func cancelOne(_ s: NSMenuItem) { if let id = s.representedObject as? UUID { app.engine.cancelPending([id]) } }
+    @objc private func showLog() { if let url = Log.url { NSWorkspace.shared.open(url) } }
     @objc private func editLayouts() { app.windows.showLayouts() }
     @objc private func openSettings() { app.windows.showSettings() }
     @objc private func openPermissionSettings() { Permissions.prompt(); Permissions.openSettings() }

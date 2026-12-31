@@ -4,8 +4,8 @@ import MadoriCore
 
 /// ウィンドウをマウスでつかんだまま Space を切り替えて、同じモニターの別の Space へ運ぶ（SPEC 5.5）。
 /// ほかのモニターへ逃がせない、モニター1台のときに使う。マウスを占有するので、利用者が「今すぐ戻す」を選んだときだけ使う
-enum WindowDragger {
-    enum Failure: Equatable {
+public enum WindowDragger {
+    public enum Failure: Equatable {
         case mouseInUse
         case noGrabPoint
         case switchFailed
@@ -51,7 +51,7 @@ enum WindowDragger {
             }
             if held == nil {
                 let why = rejected.sorted { $0.value > $1.value }.map { "\($0.key)×\($0.value)" }.joined(separator: "、")
-                Log.warn("つかめる場所がない（\(round)回目）: \(w.label) frame=\(frame): \(why)")
+                Log.warn("つかめる場所がない（\(round)回目）: \(w.label.forLog) frame=\(frame): \(why)")
             }
         }
         guard var point = held else { return .noGrabPoint }

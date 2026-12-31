@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import MadoriCore
+import MadoriEngine
 
 /// 設定と間取りの編集の窓を開く
 @MainActor
@@ -18,7 +19,7 @@ final class WindowPresenter {
 
     func showLayouts() {
         layoutsWindow = present(layoutsWindow, title: "保存済みの間取り",
-                                view: LayoutsView(store: app.store), size: NSSize(width: 760, height: 560))
+                                view: LayoutsView(store: app.engine.store, currentKey: { [engine = app.engine] in engine.configurationKey }), size: NSSize(width: 760, height: 560))
     }
 
     private func present<V: View>(_ existing: NSWindow?, title: String, view: V, size: NSSize) -> NSWindow {
@@ -85,8 +86,8 @@ struct SettingsView: View {
             }
             Section("権限") {
                 LabeledContent("アクセシビリティ") {
-                    Text(app.permission == .granted ? "許可済み（実際に読めることを確認）" : (app.permission.message ?? ""))
-                        .foregroundStyle(app.permission == .granted ? Color.secondary : Color.red)
+                    Text(app.engine.permission == .granted ? "許可済み（実際に読めることを確認）" : (app.engine.permission.message ?? ""))
+                        .foregroundStyle(app.engine.permission == .granted ? Color.secondary : Color.red)
                 }
                 LabeledContent("Spaces") {
                     Text(SpaceService.status.message ?? "対応中").foregroundStyle(.secondary)
@@ -161,6 +162,7 @@ struct SettingsView: View {
 
 struct LayoutsView: View {
     @ObservedObject var store: LayoutStore
+    let currentKey: () -> String
     @State private var selection: UUID?
 
     var body: some View {
@@ -181,7 +183,7 @@ struct LayoutsView: View {
             }
         }
         .onAppear {
-            let key = Environment.currentKey()
+            let key = currentKey()
             selection = store.layout(forKey: key)?.id ?? store.layouts.first?.id
         }
     }

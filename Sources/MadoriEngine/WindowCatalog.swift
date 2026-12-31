@@ -20,10 +20,7 @@ struct LiveWindow {
     /// 1つの Space にだけ属しているときの Space ID（すべてのデスクトップ等なら nil）
     var singleSpaceID: UInt64? { spaceIDs.count == 1 ? spaceIDs[0] : nil }
 
-    var label: String {
-        if let title, !title.isEmpty { return "\(appName)「\(title)」" }
-        return appName
-    }
+    var label: WindowLabel { WindowLabel(app: appName, title: title) }
 }
 
 /// ウィンドウの列挙。AX（表示中の Space のみ）と CGWindowList（全 Space）を組み合わせる。

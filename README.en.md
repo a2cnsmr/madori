@@ -145,8 +145,7 @@ open "madori://cancel-pending"
 | Path | Contents |
 |---|---|
 | `Sources/MadoriCore/` | Logic independent of macOS APIs (data format, configuration key, window matching, Space mapping, settle timing) |
-| `Sources/Madori/System/` | macOS integration (Accessibility API, SkyLight private API, displays, Spaces, permissions, Space switching) |
-| `Sources/Madori/Engine/` | Save, restore, waiting list, undo, automatic restore, tiling |
+| `Sources/MadoriEngine/` | Save, restore, waiting list, undo, automatic restore, tiling, and the macOS integration they need (Accessibility API, SkyLight private API, displays, Spaces, permissions). A library other apps can use |
 | `Sources/Madori/UI/` | Menu, settings, layout editor |
 | `spike/` | Technical verification app and results |
 

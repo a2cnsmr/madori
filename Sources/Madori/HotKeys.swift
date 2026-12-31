@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import MadoriEngine
 
 /// グローバルショートカット（SPEC 5.8）。Carbon の RegisterEventHotKey を使う
 final class HotKeys {

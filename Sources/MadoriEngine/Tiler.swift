@@ -6,7 +6,7 @@ import MadoriCore
 struct Tiler {
     let catalog: WindowCatalog
     let restorer: Restorer
-    let settings: AppSettings
+    let settings: LayoutSettings
 
     /// 並べて、結果の文言を返す
     func run() -> String {
@@ -41,7 +41,7 @@ struct Tiler {
         var placed = 0
         for (i, w) in targets.enumerated() {
             if fits(got[i], cells[i]) { placed += 1; continue }
-            Log.info("  - \(w.label): 枠に収まらない（枠 \(cells[i])、実際 \(got[i].map { "\($0)" } ?? "取れない")）")
+            Log.info("  - \(w.label.forLog): 枠に収まらない（枠 \(cells[i])、実際 \(got[i].map { "\($0)" } ?? "取れない")）")
             // 最小サイズなどで枠より大きいままのものは、画面の外へはみ出さないように寄せる
             if let g = got[i], let ax = w.ax {
                 let s = TileLayout.shifted(g, into: area)

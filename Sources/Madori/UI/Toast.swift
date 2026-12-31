@@ -1,4 +1,5 @@
 import AppKit
+import MadoriEngine
 
 /// 復元・保存の結果のトースト（SPEC 5.12、9.5）。
 /// メニューバーの Madori のアイコンの真下に小さく出し、数秒で消す。macOS の通知は使わない

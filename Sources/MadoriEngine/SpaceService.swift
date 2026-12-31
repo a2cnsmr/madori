@@ -1,14 +1,14 @@
 import Foundation
 import MadoriCore
 
-enum SpacesStatus: Equatable {
+public enum SpacesStatus: Equatable {
     case ok
     /// 「ディスプレイごとに個別の操作スペース」がオフ（SPEC 5.1、Q9）
     case spansDisplays
     /// 非公開API が使えない（SPEC 9.4）
     case unavailable
 
-    var message: String? {
+    public var message: String? {
         switch self {
         case .ok: nil
         case .spansDisplays: "Spaces に対応するには「ディスプレイごとに個別の操作スペース」をオンにしてください"
@@ -17,14 +17,14 @@ enum SpacesStatus: Equatable {
     }
 }
 
-enum SpaceService {
+public enum SpaceService {
     /// 「ディスプレイごとに個別の操作スペース」がオフなら true。
     /// 設定はログアウトまで反映されないので、起動時の値を使う（SPEC 5.1）
     static let spansDisplays: Bool = {
         UserDefaults(suiteName: "com.apple.spaces")?.bool(forKey: "spans-displays") ?? false
     }()
 
-    static var status: SpacesStatus {
+    public static var status: SpacesStatus {
         if spansDisplays { return .spansDisplays }
         if !SkyLight.isAvailable { return .unavailable }
         return .ok

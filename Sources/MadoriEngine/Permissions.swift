@@ -1,14 +1,14 @@
 import AppKit
 import ApplicationServices
 
-enum PermissionState: Equatable {
+public enum PermissionState: Equatable {
     case granted
     /// 許可されていない（一覧にない、またはオフ）
     case notGranted
     /// 許可済みに見えるのに、実際には読めない（SPEC 3.0）
     case stale
 
-    var message: String? {
+    public var message: String? {
         switch self {
         case .granted: nil
         case .notGranted: "アクセシビリティの許可がありません。保存・復元は止まっています"
@@ -17,8 +17,8 @@ enum PermissionState: Equatable {
     }
 }
 
-enum Permissions {
-    static var bundleID: String { Bundle.main.bundleIdentifier ?? "dev.madori.app" }
+public enum Permissions {
+    static var bundleID: String { Bundle.main.bundleIdentifier ?? "" }
 
     /// 「許可されているか」だけでなく「実際に読めるか」まで確かめる（SPEC 3.0）
     static func check() -> PermissionState {
@@ -37,18 +37,18 @@ enum Permissions {
         return .stale
     }
 
-    /// 初回: システムの許可ダイアログを出し、一覧に Madori を載せる
-    static func prompt() {
+    /// 初回: システムの許可ダイアログを出し、一覧にこのアプリを載せる
+    public static func prompt() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    static func openSettings() {
+    public static func openSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!)
     }
 
     /// 許可の記録を消す。一覧から外して付け直すだけでは戻らない場合がある（技術検証で確認）
-    static func resetRecord() {
+    public static func resetRecord() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
         p.arguments = ["reset", "Accessibility", bundleID]
